@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Manual lock or an automatic lock guarded by the latest saved preference."""
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+root=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root/'backend'))
+from core import Config
+from profile_theme import write_lock
+if '--automatic' in sys.argv:
+    config=Config(Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell/settings.json')
+    if config.data['session']['lockMinutes']<=0:sys.exit(0)
+with (Path(os.environ['XDG_RUNTIME_DIR'])/'obsidian-isle-lock').open('a') as lock:
+    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except BlockingIOError:sys.exit(0)
+    ctl=str(root/'bin/islectl')
+    subprocess.run([ctl,'locked','true'],check=False)
+    try:subprocess.run(['hyprlock','-c',str(write_lock(Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell'))],check=True)
+    finally:subprocess.run([ctl,'locked','false'],check=False)

@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "gaming": {
+    "enabled": false
+  },
+  "dock": {
+    "enabled": false,
+    "monitor": "",
+    "iconSize": 40,
+    "padding": 10,
+    "spacing": 6,
+    "autoHide": false,
+    "hideDelay": 650,
+    "margin": 12,
+    "showRunning": true,
+    "pins": [
+      "browser",
+      "fileExplorer",
+      "terminal",
+      "notepad"
+    ]
+  },
+  "weather": {
+    "location": "",
+    "units": "celsius"
+  },
+  "workspaces": {
+    "names": "communication,music,sysmon,todo,special"
+  },
+  "keyboard": {
+    "primary": "us",
+    "secondary": "latam",
+    "primaryVariant": "",
+    "secondaryVariant": "",
+    "switchShortcut": "alt-shift",
+    "repeatRate": 35,
+    "repeatDelay": 250,
+    "numlock": false
+  },
+  "pointer": {
+    "sensitivity": -0.5,
+    "acceleration": "flat",
+    "naturalScroll": false,
+    "scrollSpeed": 1.0,
+    "leftHanded": false,
+    "touchpadNatural": true,
+    "tapToClick": true,
+    "disableWhileTyping": true,
+    "touchpadScroll": 0.3
+  },
+  "windows": {
+    "innerGap": 5,
+    "outerGap": 10,
+    "singleGap": 20,
+    "workspaceGap": 20,
+    "borderSize": 1,
+    "rounding": 15
+  },
+  "applications": {
+    "browser": "helium",
+    "fileExplorer": "gooba-files",
+    "terminal": "kitty.desktop",
+    "notepad": "gooba-notepad"
+  },
+  "island": {
+    "edge": "top",
+    "align": "center",
+    "offset": 0,
+    "margin": 14,
+    "width": 760,
+    "thickness": 48,
+    "dashboardWidth": 820,
+    "dashboardHeight": 490,
+    "monitor": "",
+    "spaceMode": "overlay",
+    "monitorMode": "single",
+    "notch": false,
+    "autoHide": false,
+    "hideFullscreen": true
+  },
+  "appearance": {
+    "source": "wallpaper",
+    "accent": "#b9a0f7",
+    "mode": "dark",
+    "opacity": 0.9,
+    "iconTheme": "Adwaita",
+    "cursorTheme": "",
+    "cursorSize": 24,
+    "radius": 24,
+    "cardRadius": 16,
+    "font": "Inter",
+    "fontSize": 13,
+    "animationMs": 190,
+    "windowAnimationSpeed": 3.5,
+    "reducedMotion": false,
+    "border": true
+  },
+  "dashboard": {
+    "modules": [
+      "user",
+      "date",
+      "system",
+      "media",
+      "controls"
+    ],
+    "sizes": {
+      "user": 2,
+      "date": 1,
+      "system": 1,
+      "media": 3,
+      "controls": 1
+    },
+    "rail": [
+      "home",
+      "tasks",
+      "wallpaper",
+      "settings",
+      "notifications",
+      "session"
+    ]
+  },
+  "bar": {
+    "widthMode": "fixed",
+    "modules": [
+      "launcher",
+      "workspaces",
+      "media",
+      "clock",
+      "network",
+      "volume",
+      "battery",
+      "tray",
+      "session"
+    ],
+    "workspaceCount": 5,
+    "clock24": true,
+    "showMediaTitle": true,
+    "scrollMediaTitle": true,
+    "audioVisualizer": true
+  },
+  "wallpaper": {
+    "folder": "~/Videos/wallpapers",
+    "outputs": {},
+    "paletteMonitor": "",
+    "pauseFullscreen": true,
+    "pauseCovered": false,
+    "pauseBattery": false,
+    "lowBattery": 20,
+    "hwdec": "auto-safe",
+    "fit": "crop",
+    "preset": "balanced",
+    "resumeDelay": 1.0
+  },
+  "search": {
+    "apps": true,
+    "windows": true,
+    "actions": true,
+    "calculator": true,
+    "limit": 12
+  },
+  "notifications": {
+    "dnd": false,
+    "timeout": 6,
+    "historyLimit": 60,
+    "monitorMode": "main",
+    "position": "top-right",
+    "monitor": "",
+    "margin": 20,
+    "x": 100,
+    "y": 0,
+    "sound": true,
+    "soundVolume": 0.25
+  },
+  "session": {
+    "lockMinutes": 10,
+    "offMinutes": 15,
+    "suspendMinutes": 0
+  }
+}

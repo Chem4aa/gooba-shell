@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Launch a configured shortcut app even when the shell is not running."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
+from core import Config
+from app_launch import launch_plan
+p=argparse.ArgumentParser()
+p.add_argument('role',choices=['browser','fileExplorer','terminal','notepad'])
+p.add_argument('--print-command',action='store_true',help='Show resolved arguments without launching')
+a=p.parse_args()
+try:
+    config=Config(Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell/settings.json')
+    command,environment=launch_plan(config.data['applications'][a.role],a.role,config.path.parent)
+    if a.print_command:
+        import json
+        print(json.dumps(command));sys.exit(0)
+    os.execvpe(command[0],command,environment)
+except (OSError,ValueError,KeyError) as error:
+    print(str(error),file=sys.stderr)
+    subprocess.run(['notify-send','-a','gooba shell','Could not open application',str(error)],check=False)
+    sys.exit(1)

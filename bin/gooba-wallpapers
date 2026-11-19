@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Private per-monitor renderer. The shell supervisor owns selection and policy."""
+import argparse,ctypes,os,sys
+from pathlib import Path
+p=argparse.ArgumentParser(description='Gooba Wallpapers — persistent image/video renderer')
+p.add_argument('--monitor',required=True);p.add_argument('--control',required=True,help='JSON control file written by Gooba Shell')
+p.add_argument('--hwdec',choices=['auto-safe','auto','vaapi','no'],default='auto-safe')
+p.add_argument('--supervised',action='store_true')
+a=p.parse_args()
+if a.supervised:
+    parent=os.getppid()
+    ctypes.CDLL(None).prctl(1,9,0,0,0)
+    if os.getppid()!=parent or parent==1:sys.exit(0)
+os.environ.update(GOOBA_WALLPAPER_MONITOR=a.monitor,GOOBA_WALLPAPER_CONTROL=str(Path(a.control).resolve()),QT_MEDIA_BACKEND='ffmpeg')
+if a.hwdec in ('vaapi','no'):os.environ['QT_FFMPEG_DECODING_HW_DEVICE_TYPES']='vaapi' if a.hwdec=='vaapi' else ','
+else:os.environ.pop('QT_FFMPEG_DECODING_HW_DEVICE_TYPES',None)
+app=Path(__file__).resolve().parents[1]
+os.execvp('quickshell',['quickshell','--no-color','-p',str(app/'wallpapers/shell.qml')])

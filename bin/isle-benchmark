@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Capture available AMD sysfs GPU metrics; total adapter usage, not per-process."""
+import argparse,csv,datetime,time
+from pathlib import Path
+p=argparse.ArgumentParser();p.add_argument('--seconds',type=int,default=60);p.add_argument('--output',default='isle-gpu.csv');args=p.parse_args()
+if not 1<=args.seconds<=3600:p.error('seconds must be 1..3600')
+gpus=[d for d in Path('/sys/class/drm').glob('card[0-9]*/device') if (d/'vendor').exists() and (d/'vendor').read_text().strip()=='0x1002']
+if not gpus:p.error('No AMD adapter found')
+fields=['timestamp','adapter','gpu_busy_percent','memory_busy_percent','vram_used_bytes']
+with Path(args.output).open('w',newline='') as f:
+ w=csv.writer(f);w.writerow(fields)
+ for _ in range(args.seconds):
+  for gpu in gpus:
+   vals=[]
+   for name in ['gpu_busy_percent','mem_busy_percent','mem_info_vram_used']:
+    try:vals.append((gpu/name).read_text().strip())
+    except OSError:vals.append('unavailable')
+   w.writerow([datetime.datetime.now().isoformat(),gpu.parent.name,*vals])
+  f.flush();time.sleep(1)
+print('Saved '+args.output+' (whole-GPU metrics; compare idle, wallpaper, and fullscreen samples).')

@@ -1,0 +1,53 @@
+singleton Store 1.0 Store.qml
+Bar 1.0 Bar.qml
+Calendar 1.0 Calendar.qml
+Devices 1.0 Devices.qml
+Field 1.0 Field.qml
+Home 1.0 Home.qml
+Island 1.0 Island.qml
+IsleButton 1.0 IsleButton.qml
+IsleText 1.0 IsleText.qml
+Modules 1.0 Modules.qml
+Notifications 1.0 Notifications.qml
+Range 1.0 Range.qml
+Search 1.0 Search.qml
+Session 1.0 Session.qml
+Settings 1.0 Settings.qml
+Tile 1.0 Tile.qml
+Wallpapers 1.0 Wallpapers.qml
+IsleIcon 1.0 IsleIcon.qml
+IsleToolTip 1.0 IsleToolTip.qml
+Tasks 1.0 Tasks.qml
+NotificationIcon 1.0 NotificationIcon.qml
+NotificationCard 1.0 NotificationCard.qml
+NotificationPopup 1.0 NotificationPopup.qml
+IsleWindow 1.0 IsleWindow.qml
+MediaBar 1.0 MediaBar.qml
+Sound 1.0 Sound.qml
+DefaultApps 1.0 DefaultApps.qml
+AnnotationEditor 1.0 AnnotationEditor.qml
+FrozenCapture 1.0 FrozenCapture.qml
+Notepad 1.0 Notepad.qml
+GameBar 1.0 GameBar.qml
+SpecialWorkspaces 1.0 SpecialWorkspaces.qml
+Dock 1.0 Dock.qml
+DockSettings 1.0 DockSettings.qml
+
+GameOverlay 1.0 GameOverlay.qml
+Weather 1.0 Weather.qml
+IsleCombo 1.0 IsleCombo.qml
+CaptureBar 1.0 CaptureBar.qml
+
+Displays 1.0 Displays.qml
+
+ProfileAvatar 1.0 ProfileAvatar.qml
+
+AppearanceAssets 1.0 AppearanceAssets.qml
+SocialPanel 1.0 SocialPanel.qml
+
+LiquidPanel 1.0 LiquidPanel.qml
+ColorWheel 1.0 ColorWheel.qml
+Usage 1.0 Usage.qml
+UsageGraph 1.0 UsageGraph.qml
+
+SecurityPanel 1.0 SecurityPanel.qml

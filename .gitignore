@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Runtime state belongs outside this source checkout.
+/cache/
+/backups/
+/notes/
+/profile/
+/security/
+/previews/
+/settings*.json
+/settings.lock
+/files.json
+/shortcuts.json
+/install.json

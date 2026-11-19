@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""A fresh rounded slime expression in the current Gooba accent, per invocation."""
+import json,os,random,re,sys
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+folder=root/'assets/slimes';files=sorted(folder.glob('*.txt'))
+config=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell'
+accent='#b9a0f7'
+try:
+    candidate=json.loads((config/'cache/palette.json').read_text())['accent']
+    if re.fullmatch(r'#[0-9A-Fa-f]{6}',candidate):accent=candidate
+except (OSError,KeyError,ValueError):pass
+chosen=folder/(sys.argv[1]+'.txt') if len(sys.argv)>1 and sys.argv[1] in [p.stem for p in files] else random.choice(files)
+rgb=';'.join(str(int(accent[i:i+2],16)) for i in (1,3,5))
+for line in chosen.read_text().splitlines():print('\x1b[38;2;'+rgb+'m'+line+'\x1b[0m')

@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Gooba Files: GIO-backed browsing and cancellable, non-overwriting operations."""
+import concurrent.futures, hashlib, json, mimetypes, os, stat, subprocess, sys, threading, time, zipfile, tarfile
+from pathlib import Path
+import gi
+gi.require_version('Gio','2.0')
+from gi.repository import Gio, GLib
+from core import atomic_json
+BASE=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell'
+ATTR='standard::*,time::modified,unix::mode,access::*,trash::orig-path'
+
+def file(value):
+    if not isinstance(value,str) or not value or '\0' in value:raise ValueError('Enter a valid location')
+    return Gio.File.new_for_uri(value) if '://' in value else Gio.File.new_for_path(os.path.abspath(os.path.expanduser(value)))
+def named(parent,name):
+    if not isinstance(name,str) or name in ('','.','..') or '/' in name or '\0' in name:raise ValueError('Enter a name without slashes')
+    return parent.get_child(name)
+def info_row(f,i):
+    icon=i.get_icon();names=icon.get_names() if isinstance(icon,Gio.ThemedIcon) else []
+    return dict(uri=f.get_uri(),path=f.get_path() or '',name=i.get_display_name(),directory=i.get_file_type()==Gio.FileType.DIRECTORY,symlink=i.get_is_symlink(),size=i.get_size(),modified=i.get_attribute_uint64('time::modified'),mime=i.get_content_type() or 'application/octet-stream',icon=next(iter(names),'text-x-generic'),hidden=i.get_is_hidden(),mode=i.get_attribute_uint32('unix::mode'),original=i.get_attribute_byte_string('trash::orig-path') or '')
+
+class Files:
+    def __init__(self,base=BASE,emit=None):
+        self.base=Path(base);self.base.mkdir(parents=True,exist_ok=True);self.emit=emit or (lambda data:None)
+        self.prefs=self.base/'files.json';self.cancel={};self.lock=threading.Lock()
+    def preferences(self):
+        try:return json.loads(self.prefs.read_text())
+        except (OSError,ValueError):return {'bookmarks':[],'view':'grid','hidden':False,'sort':'name','descending':False}
+    def save(self,msg):
+        value=self.preferences()
+        for key in ('bookmarks','view','hidden','sort','descending'):
+            if key in msg:value[key]=msg[key]
+        atomic_json(self.prefs,value);return value
+    def places(self):
+        home=Path.home();places=[{'name':'Home','uri':home.as_uri(),'icon':'user-home'}]
+        for label in ('Desktop','Documents','Downloads','Pictures','Music','Videos'):
+            try:result=subprocess.run(['xdg-user-dir',label.upper()],capture_output=True,text=True,timeout=2);p=Path(result.stdout.strip()) if result.returncode==0 else home/label
+            except (OSError,subprocess.TimeoutExpired):p=home/label
+            if p.is_dir() and p!=home:places.append({'name':label,'uri':p.as_uri(),'icon':'folder-'+label.lower()})
+        places.extend([{'name':'File system','uri':'file:///','icon':'drive-harddisk'},{'name':'Trash','uri':'trash:///','icon':'user-trash'}])
+        monitor=Gio.VolumeMonitor.get()
+        for mount in monitor.get_mounts():places.append({'name':mount.get_name(),'uri':mount.get_root().get_uri(),'icon':'drive-removable-media','mounted':True})
+        return places
+    def list(self,msg):
+        location=file(msg['uri']);rows=[];query=msg.get('query','').casefold();hidden=msg.get('hidden',False)
+        # Search current directory and descendants without following links. Stop at a
+        # generous, explicit result/work cap; partial results are identified in UI.
+        pending=[location];visited=0;limited=False;skipped=0;deadline=time.monotonic()+12
+        while pending:
+            parent=pending.pop()
+            try:enum=parent.enumerate_children(ATTR,Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,None)
+            except GLib.Error:
+                if parent.equal(location):raise
+                skipped+=1;continue
+            try:
+                while True:
+                    i=enum.next_file(None)
+                    if i is None:break
+                    visited+=1;child=parent.get_child(i.get_name())
+                    if not hidden and i.get_is_hidden():continue
+                    row=info_row(child,i)
+                    # Directory symlinks navigate normally but are never recursed in search.
+                    if row['symlink'] and child.get_path():row['directory']=os.path.isdir(child.get_path())
+                    if not query or query in row['name'].casefold():rows.append(row)
+                    if query and row['directory'] and not row['symlink']:pending.append(child)
+                    if visited>=50000 or len(rows)>=10000 or time.monotonic()>deadline:limited=True;break
+            finally:enum.close(None)
+            if limited or not query:break
+        key=msg.get('sort','name');descending=bool(msg.get('descending'))
+        rows.sort(key=lambda r:(r.get(key, r['name']).casefold() if isinstance(r.get(key,r['name']),str) else r.get(key,0)),reverse=descending)
+        rows.sort(key=lambda r:not r['directory'])
+        parent=location.get_parent();free=None
+        try:free=location.query_filesystem_info('filesystem::free',None).get_attribute_uint64('filesystem::free')
+        except GLib.Error:pass
+        signature=hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+        result=dict(uri=location.get_uri(),path=location.get_path() or location.get_uri(),parent=parent.get_uri() if parent else '',signature=signature,limited=limited,skipped=skipped,free=free)
+        if msg.get('signature')==signature:result['unchanged']=True
+        else:result['entries']=rows
+        return result
+    def preview(self,uri):
+        f=file(uri);i=f.query_info(ATTR,Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,None);row=info_row(f,i);path=f.get_path()
+        row['text']='';row['image']=''
+        if path and not row['directory'] and not row['symlink']:
+            if row['mime'].startswith('image/'):
+                from PIL import Image,ImageOps
+                cache=self.base/'cache/files';cache.mkdir(parents=True,exist_ok=True)
+                key=hashlib.sha256((uri+str(row['modified'])+str(row['size'])).encode()).hexdigest();thumb=cache/(key+'.png')
+                if not thumb.exists():
+                    with Image.open(path) as im:
+                        im=ImageOps.exif_transpose(im);im.thumbnail((900,900));im.convert('RGBA').save(thumb)
+                    # Keep previews bounded on disk.
+                    old=sorted(cache.glob('*.png'),key=lambda p:p.stat().st_mtime)
+                    for stale in old[:-128]:stale.unlink(missing_ok=True)
+                row['image']=thumb.as_uri()
+            elif row['mime'].startswith('text/') or row['mime'] in ('application/json','application/xml','application/javascript','application/x-shellscript'):
+                with open(path,'rb') as stream:row['text']=stream.read(32768).decode('utf8',errors='replace')
+        return row
+    def copy_tree(self,source,target,cancel,progress,move=False):
+        # GIO never overwrites without OVERWRITE. Preflight ancestor check prevents
+        # recursive copies into themselves, including paths through directory links.
+        if target.query_exists(cancel):raise ValueError('Name already exists: '+target.get_parse_name())
+        sp,tp=source.get_path(),target.get_path()
+        if sp and tp and (Path(tp).resolve()==Path(sp).resolve() or Path(sp).resolve() in Path(tp).resolve().parents):raise ValueError('Cannot put a folder inside itself')
+        flags=Gio.FileCopyFlags.NOFOLLOW_SYMLINKS
+        if move:
+            try:source.move(target,flags,cancel,progress,None);return
+            except GLib.Error as e:
+                if not e.matches(Gio.io_error_quark(),Gio.IOErrorEnum.WOULD_RECURSE):raise
+                # Cross-filesystem folder moves: move children individually, remove
+                # only the now-empty source. Cancellation never discards remaining data.
+                target.make_directory(cancel)
+                enum=source.enumerate_children('standard::name',Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,cancel)
+                try:
+                    while True:
+                        child=enum.next_file(cancel)
+                        if child is None:break
+                        self.copy_tree(source.get_child(child.get_name()),target.get_child(child.get_name()),cancel,progress,True)
+                finally:enum.close(None)
+                source.delete(cancel);return
+        kind=source.query_file_type(Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,cancel)
+        if kind==Gio.FileType.DIRECTORY:
+            target.make_directory(cancel)
+            enum=source.enumerate_children('standard::name',Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,cancel)
+            try:
+                while True:
+                    child=enum.next_file(cancel)
+                    if child is None:break
+                    self.copy_tree(source.get_child(child.get_name()),target.get_child(child.get_name()),cancel,progress)
+            finally:enum.close(None)
+        else:source.copy(target,flags,cancel,progress,None)
+    def operation(self,msg,cancel=None):
+        cancel=cancel or Gio.Cancellable();action=msg['action'];sources=msg.get('sources',[]);completed=[]
+        def progress(current,total,*args):
+            now=time.monotonic()
+            if now-progress.last>.12:
+                progress.last=now;self.emit({'job':{'id':msg.get('id'),'action':action,'current':current,'total':total,'finished':False}})
+        progress.last=0
+        if action in ('compress','extract'):return self.archive(msg,cancel,progress)
+        if action in ('mkdir','new-file'):
+            target=named(file(msg['destination']),msg['name'])
+            if action=='mkdir':target.make_directory(cancel)
+            else:target.create(Gio.FileCreateFlags.NONE,cancel).close(cancel)
+            return [target.get_uri()]
+        for uri in sources:
+            if cancel.is_cancelled():raise ValueError('Cancelled. Completed files and any partial destination were retained.')
+            source=file(uri)
+            try:
+                if action=='trash':source.trash(cancel)
+                elif action=='rename':
+                    target=named(source.get_parent(),msg['name']);self.copy_tree(source,target,cancel,progress,True)
+                elif action in ('copy','move'):
+                    target=named(file(msg['destination']),source.get_basename());self.copy_tree(source,target,cancel,progress,action=='move')
+                elif action=='restore':
+                    i=source.query_info('trash::orig-path',Gio.FileQueryInfoFlags.NONE,cancel);original=i.get_attribute_byte_string('trash::orig-path')
+                    if not original:raise ValueError('Original location is unavailable')
+                    self.copy_tree(source,file(original),cancel,progress,True)
+                else:raise ValueError('Unsupported operation')
+                completed.append(uri)
+            except Exception as e:raise ValueError(f'{e}\nCompleted {len(completed)} of {len(sources)} items. Existing files were not replaced; partial destinations, if any, were retained.') from e
+        return completed
+    def archive(self,msg,cancel,progress):
+        sources=[file(u).get_path() for u in msg.get('sources',[])]
+        destination=file(msg['destination']).get_path()
+        if not destination or not sources or not all(sources):raise ValueError('Archives require local or mounted paths')
+        target=Path(named(file(destination),msg['name']).get_path())
+        if target.exists() or target.is_symlink():raise ValueError('Name already exists: '+target.name)
+        if msg['action']=='compress':
+            for source in sources:
+                if Path(source).resolve() in target.resolve().parents:raise ValueError('Save the archive outside the selected folders')
+            # Exclusive creation; a partial archive is retained on cancellation.
+            with zipfile.ZipFile(target,'x',zipfile.ZIP_DEFLATED) as archive:
+                count=0
+                for source in sources:
+                    source=Path(source)
+                    pending=[source]
+                    while pending:
+                        path=pending.pop()
+                        if cancel.is_cancelled():raise ValueError('Cancelled; partial archive retained')
+                        if path.is_symlink():raise ValueError('ZIP creation does not follow symbolic links; partial archive retained')
+                        relative=str(path.relative_to(source.parent))
+                        if path.is_dir():archive.write(path,relative+'/');pending.extend(path.iterdir())
+                        else:
+                            with path.open('rb') as src,archive.open(relative,'w',force_zip64=True) as dst:
+                                while chunk:=src.read(1024*1024):
+                                    if cancel.is_cancelled():raise ValueError('Cancelled; partial archive retained')
+                                    dst.write(chunk)
+                        count+=1;progress(count,0)
+            return [str(target)]
+        if len(sources)!=1:raise ValueError('Extract one archive at a time')
+        target.mkdir() # Always a new directory; never merge extraction with user data.
+        def checked(name,size):
+            out=(target/name).resolve()
+            if out==target.resolve() or target.resolve() not in out.parents:raise ValueError('Unsafe path in archive')
+            if cancel.is_cancelled():raise ValueError('Cancelled; partial extraction retained')
+            return out
+        total=0;count=0
+        if zipfile.is_zipfile(sources[0]):
+            with zipfile.ZipFile(sources[0]) as archive:
+                members=archive.infolist()
+                if len(members)>100000 or sum(m.file_size for m in members)>10*1024**3:raise ValueError('Archive exceeds the 10 GiB / 100,000 entry extraction limit')
+                for member in members:
+                    out=checked(member.filename,member.file_size)
+                    if stat.S_ISLNK(member.external_attr>>16):raise ValueError('Archive links are not extracted')
+                    if member.is_dir():out.mkdir(parents=True,exist_ok=True);continue
+                    out.parent.mkdir(parents=True,exist_ok=True)
+                    with archive.open(member) as src,out.open('xb') as dst:
+                        while chunk:=src.read(1024*1024):
+                            if cancel.is_cancelled():raise ValueError('Cancelled; partial extraction retained')
+                            dst.write(chunk)
+                    count+=1;progress(count,len(members))
+        else:
+            with tarfile.open(sources[0]) as archive:
+                for member in archive:
+                    count+=1;total+=member.size
+                    if count>100000 or total>10*1024**3:raise ValueError('Archive exceeds the 10 GiB / 100,000 entry extraction limit')
+                    if member.name.rstrip('/') in ('.',''):continue
+                    out=checked(member.name,member.size)
+                    if member.isdir():out.mkdir(parents=True,exist_ok=True);continue
+                    if not member.isfile():raise ValueError('Archive links and special files are not extracted')
+                    out.parent.mkdir(parents=True,exist_ok=True)
+                    with archive.extractfile(member) as src,out.open('xb') as dst:
+                        while chunk:=src.read(1024*1024):
+                            if cancel.is_cancelled():raise ValueError('Cancelled; partial extraction retained')
+                            dst.write(chunk)
+                    progress(count,0)
+        return [str(target)]
+    def clipboard(self,msg):
+        uris=msg.get('sources',[])
+        # Standard GNOME/KDE-compatible cut/copy payload; filenames remain URI escaped.
+        payload=('cut' if msg.get('cut') else 'copy')+'\n'+'\n'.join(uris)
+        subprocess.run(['wl-copy','--type','x-special/gnome-copied-files'],input=payload.encode(),check=True,timeout=5)
+    def read_clipboard(self):
+        for mime in ('x-special/gnome-copied-files','text/uri-list'):
+            p=subprocess.run(['wl-paste','--no-newline','--type',mime],capture_output=True,text=True,timeout=3)
+            if p.returncode==0:
+                lines=p.stdout.splitlines();cut=bool(lines and lines[0]=='cut');uris=[s for s in lines if '://' in s and not s.startswith('#')]
+                if uris:return {'sources':uris,'cut':cut}
+        raise ValueError('The clipboard does not contain files')
+
+class Bridge:
+    def __init__(self):
+        self.output=threading.Lock();self.files=Files(emit=self.emit);self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=4);self.jobs=concurrent.futures.ThreadPoolExecutor(max_workers=1);self.cancels={}
+    def emit(self,data):
+        with self.output:print(json.dumps(data,ensure_ascii=False),flush=True)
+    def handle(self,msg):
+        ident=msg.get('id');op=msg.get('op')
+        try:
+            if op=='init':
+                settings={};colors={}
+                try:settings=json.loads((BASE/'settings.json').read_text())
+                except (OSError,ValueError):pass
+                try:colors=json.loads((BASE/'cache/palette.json').read_text())
+                except (OSError,ValueError):pass
+                self.emit({'init':{'home':Path.home().as_uri(),'places':self.files.places(),'preferences':self.files.preferences(),'config':settings,'palette':colors}})
+            elif op=='list':self.emit({'listing':self.files.list(msg),'id':ident})
+            elif op=='preview':self.emit({'preview':self.files.preview(msg['uri']),'id':ident})
+            elif op=='save':self.files.save(msg)
+            elif op=='clipboard':self.files.clipboard(msg);self.emit({'notice':'Cut to clipboard' if msg.get('cut') else 'Copied to clipboard'})
+            elif op=='paste':self.emit({'clipboard':self.files.read_clipboard(),'id':ident})
+            elif op=='open':
+                f=file(msg['uri']);subprocess.Popen(['gio','open',f.get_uri()],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            elif op=='open-with-list':
+                f=file(msg['uri']);mime=f.query_info('standard::content-type',Gio.FileQueryInfoFlags.NONE,None).get_content_type();apps=Gio.AppInfo.get_all_for_type(mime or 'application/octet-stream')
+                self.emit({'openWith':[{'id':a.get_id(),'name':a.get_display_name()} for a in apps if a.get_id()],'id':ident})
+            elif op=='open-with':
+                app=Gio.DesktopAppInfo.new(msg['app'])
+                if not app:raise ValueError('Application unavailable')
+                subprocess.Popen(['gio','launch',app.get_filename(),file(msg['uri']).get_uri()],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            elif op=='terminal':
+                from app_launch import launch_plan
+                from core import Config
+                path=file(msg['uri']).get_path()
+                if not path:raise ValueError('Open a terminal in a local or mounted folder')
+                cfg=Config(BASE/'settings.json');cmd,env=launch_plan(cfg.data['applications']['terminal'],'terminal',BASE)
+                subprocess.Popen(cmd,cwd=path,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            elif op=='operation':
+                token=self.cancels[ident];self.emit({'job':{'id':ident,'action':msg['action'],'finished':False,'current':0,'total':0}})
+                try:done=self.files.operation(msg,token);self.emit({'job':{'id':ident,'action':msg['action'],'finished':True,'count':len(done)}})
+                except Exception as e:self.emit({'job':{'id':ident,'action':msg['action'],'finished':True,'error':str(e)}})
+                finally:self.cancels.pop(ident,None)
+        except Exception as e:self.emit({'error':str(e),'id':ident,'op':op})
+    def main(self):
+        for line in sys.stdin:
+            try:
+                msg=json.loads(line)
+                if msg.get('op')=='cancel':
+                    token=self.cancels.get(msg.get('id'))
+                    if token:token.cancel()
+                elif msg.get('op')=='operation':
+                    self.cancels[msg['id']]=Gio.Cancellable();self.jobs.submit(self.handle,msg)
+                else:self.pool.submit(self.handle,msg)
+            except Exception as e:self.emit({'error':str(e)})
+        for token in list(self.cancels.values()):token.cancel()
+        self.jobs.shutdown(wait=True);self.pool.shutdown(wait=True)
+if __name__=='__main__':Bridge().main()
