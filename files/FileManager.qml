@@ -27,6 +27,7 @@ Rectangle {
  property string dialogDestination:''
  property var openApps:[]
  property string openUri:''
+ property var contextRow:null
  property var pasteTargets:({})
  function send(msg){msg.id=msg.id||'files-'+(++serial);command(msg);return msg.id;}
  function bytes(n){if(n<1024)return n+' B';let i=Math.min(3,Math.floor(Math.log(n)/Math.log(1024)));return (n/Math.pow(1024,i)).toFixed(1)+' '+['B','KiB','MiB','GiB'][i];}
@@ -53,8 +54,8 @@ Rectangle {
  function offerTransfer(sources,destination){dialogAction='transfer';dialogSources=sources;dialogDestination=destination;moveChoice.checked=false;dialog.open();}
  function copy(cut){if(activePane.selected.length)send({op:'clipboard',sources:activePane.selected,cut:cut});}
  function paste(){let id=send({op:'paste'}),t=Object.assign({},pasteTargets);t[id]=activePane.uri;pasteTargets=t;}
- function bookmark(){let uri=activePane.uri,a=bookmarks.slice(),i=a.findIndex(b=>b.uri===uri);if(i>=0)a.splice(i,1);else a.push({uri:uri,name:decodeURIComponent(uri.replace(/\/$/,'').split('/').pop())||'/'});bookmarks=a;save();}
- function showMenu(point){menu.x=Math.min(point.x,root.width-menu.width-8);menu.y=Math.min(point.y,root.height-menu.implicitHeight-8);menu.open();}
+ function bookmark(row){let uri=row?row.uri:activePane.uri,a=bookmarks.slice(),i=a.findIndex(b=>b.uri===uri);if(i>=0)a.splice(i,1);else a.push({uri:uri,name:row?row.name:decodeURIComponent(uri.replace(/\/$/,'').split('/').pop())||'/'});bookmarks=a;save();}
+ function showMenu(point,row){contextRow=row||selectedRow();menu.x=Math.min(point.x,root.width-menu.width-8);menu.y=Math.min(point.y,root.height-menu.implicitHeight-8);menu.open();}
  function selectedRow(){return activePane.rows.find(r=>r.uri===activePane.selected[0]);}
  function toggleSplit(){split=!split;if(split&&!rightPane.tabs.length)rightPane.newTab(leftPane.uri);if(!split)activePane=leftPane;}
  ColumnLayout {
@@ -98,7 +99,7 @@ Rectangle {
      Repeater{model:root.bookmarks
       IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:'star';showText:true;alignLeft:true;subtle:true;hint:modelData.uri;onClicked:root.activePane.navigate(modelData.uri)}
      }
-     IsleText{visible:!root.bookmarks.length;Layout.fillWidth:true;text:'Star a folder to keep it here.';color:Store.muted;wrapMode:Text.WordWrap;font.pixelSize:11}
+     IsleText{visible:!root.bookmarks.length;Layout.fillWidth:true;text:'Right-click a folder and choose Add to Places.';color:Store.muted;wrapMode:Text.WordWrap;font.pixelSize:11}
     }
    }
    }
@@ -135,9 +136,9 @@ Rectangle {
   id:menu;width:210;padding:8
   background:Rectangle{radius:12;color:Store.colors.background;border.color:Store.colors.border}
   contentItem:ColumnLayout{spacing:4
-   Repeater{model:[['Open','folder'],['Open with…','modules'],['Open in new tab','plus'],['Copy','copy'],['Cut','cut'],['Rename','edit'],['Move to Trash','trash'],['Restore from Trash','reboot']]
-    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:index!==7||root.activePane.uri.startsWith('trash:');enabled:root.activePane.selected.length>0&&(index!==1||!root.selectedRow().directory)
-     onClicked:{menu.close();let row=root.selectedRow();if(index===0)root.activePane.open(row);else if(index===1){root.openUri=row.uri;root.send({op:'open-with-list',uri:row.uri});}else if(index===2){if(row.directory)root.activePane.newTab(row.uri);}else if(index===3)root.copy(false);else if(index===4)root.copy(true);else if(index===5)root.ask('rename');else if(index===6)root.ask('trash');else root.operate('restore',root.activePane.selected);}
+   Repeater{model:[['Open','folder'],['Open with…','modules'],['Open in new tab','plus'],['Copy','copy'],['Cut','cut'],['Rename','edit'],['Move to Trash','trash'],['Restore from Trash','reboot'],['Add to Places','star']]
+    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:index===8&&root.contextRow&&root.bookmarks.some(b=>b.uri===root.contextRow.uri)?"Remove from Places":modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:(index!==7||root.activePane.uri.startsWith('trash:'))&&(index!==8||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')));enabled:!!root.contextRow&&(index!==1||!root.contextRow.directory)
+     onClicked:{menu.close();let row=root.contextRow;if(index===0)root.activePane.open(row);else if(index===1){root.openUri=row.uri;root.send({op:'open-with-list',uri:row.uri});}else if(index===2){if(row.directory)root.activePane.newTab(row.uri);}else if(index===3)root.copy(false);else if(index===4)root.copy(true);else if(index===5)root.ask('rename');else if(index===6)root.ask('trash');else if(index===7)root.operate('restore',root.activePane.selected);else root.bookmark(row);}
     }
    }
   }
@@ -161,7 +162,8 @@ Rectangle {
   contentItem:ColumnLayout{spacing:10
    IsleText{text:'Open with';font.pixelSize:21;font.bold:true}
    IsleText{visible:!root.openApps.length;text:'No associated applications found.';color:Store.muted}
-   Repeater{model:root.openApps
+   IsleText{Layout.fillWidth:true;text:"Your selection will be remembered for this file type in Gooba Files.";wrapMode:Text.WordWrap;color:Store.muted;font.pixelSize:11}
+  Repeater{model:root.openApps
     IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;showText:true;onClicked:{root.send({op:'open-with',uri:root.openUri,app:modelData.id});openWith.close();}}
    }
    IsleButton{text:'Cancel';showText:true;onClicked:openWith.close()}

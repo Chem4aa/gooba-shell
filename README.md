@@ -497,3 +497,7 @@ The Rust evaluation, measured workload timings and recommended decision gates ar
 ## Native wallpaper renderer
 
 [Gooba Wallpapers](docs/WALLPAPERS.md) now owns images and muted looping videos in one persistent scene per monitor. Selection, per-output assignments, palettes and pause policies remain in shell settings. The previous cover-and-switch effect and mpvpaper launcher have been retired.
+
+## Updates
+
+Check for stable releases in Settings → System → Advanced. Automatic daily checking can be disabled. The current updater requires a public repository; private-repository authentication is not implemented. See [release packaging and recovery](docs/UPDATES.md).

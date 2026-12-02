@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Gooba Files: GIO-backed browsing and cancellable, non-overwriting operations."""
+import fcntl
 import concurrent.futures, hashlib, json, mimetypes, os, stat, subprocess, sys, threading, time, zipfile, tarfile
 from pathlib import Path
 import gi
@@ -26,11 +27,32 @@ class Files:
     def preferences(self):
         try:return json.loads(self.prefs.read_text())
         except (OSError,ValueError):return {'bookmarks':[],'view':'grid','hidden':False,'sort':'name','descending':False}
+    def update_preferences(self,change):
+        # File-manager windows have separate bridges; serialize read/modify/write.
+        with self.lock, (self.base/'files.lock').open('a') as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX)
+            value=self.preferences();change(value);atomic_json(self.prefs,value)
+            return value
     def save(self,msg):
-        value=self.preferences()
-        for key in ('bookmarks','view','hidden','sort','descending'):
-            if key in msg:value[key]=msg[key]
-        atomic_json(self.prefs,value);return value
+        return self.update_preferences(lambda value:value.update({key:msg[key] for key in ('bookmarks','view','hidden','sort','descending') if key in msg}))
+    def open_file(self,uri,application=None):
+        target=file(uri)
+        content=target.query_info('standard::content-type,standard::type',Gio.FileQueryInfoFlags.NONE,None)
+        mime=content.get_content_type() or 'application/octet-stream'
+        remember=application is not None
+        chosen=application or self.preferences().get('fileApps',{}).get(mime)
+        app=Gio.DesktopAppInfo.new(chosen) if chosen else None
+        if chosen and not app:
+            if remember:raise ValueError('Application unavailable')
+            self.update_preferences(lambda value:value.get('fileApps',{}).pop(mime,None))
+            self.emit({'notice':'The remembered app is no longer installed; using the system default.'})
+        if app:
+            if not app.launch([target],None):raise ValueError('The application could not open this file')
+            if remember and content.get_file_type()!=Gio.FileType.DIRECTORY:
+                self.update_preferences(lambda value:value.setdefault('fileApps',{}).__setitem__(mime,chosen))
+                self.emit({'notice':'Remembered '+app.get_display_name()+' for '+mime+' files in Gooba Files.'})
+        elif not Gio.AppInfo.launch_default_for_uri(target.get_uri(),None):
+            raise ValueError('No application could open this file; choose Open with…')
     def places(self):
         home=Path.home();places=[{'name':'Home','uri':home.as_uri(),'icon':'user-home'}]
         for label in ('Desktop','Documents','Downloads','Pictures','Music','Videos'):
@@ -258,14 +280,11 @@ class Bridge:
             elif op=='clipboard':self.files.clipboard(msg);self.emit({'notice':'Cut to clipboard' if msg.get('cut') else 'Copied to clipboard'})
             elif op=='paste':self.emit({'clipboard':self.files.read_clipboard(),'id':ident})
             elif op=='open':
-                f=file(msg['uri']);subprocess.Popen(['gio','open',f.get_uri()],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+                self.files.open_file(msg['uri'])
             elif op=='open-with-list':
                 f=file(msg['uri']);mime=f.query_info('standard::content-type',Gio.FileQueryInfoFlags.NONE,None).get_content_type();apps=Gio.AppInfo.get_all_for_type(mime or 'application/octet-stream')
                 self.emit({'openWith':[{'id':a.get_id(),'name':a.get_display_name()} for a in apps if a.get_id()],'id':ident})
-            elif op=='open-with':
-                app=Gio.DesktopAppInfo.new(msg['app'])
-                if not app:raise ValueError('Application unavailable')
-                subprocess.Popen(['gio','launch',app.get_filename(),file(msg['uri']).get_uri()],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            elif op=='open-with':self.files.open_file(msg['uri'],msg['app'])
             elif op=='terminal':
                 from app_launch import launch_plan
                 from core import Config

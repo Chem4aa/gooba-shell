@@ -157,6 +157,7 @@ Item {
                     }
                     ColumnLayout {
                         visible:Store.section==="Advanced";Layout.fillWidth:true;spacing:12
+                        UpdatePanel{Layout.fillWidth:true}
                         Tile {
                             Layout.fillWidth:true;implicitHeight:148
                             ColumnLayout{anchors.fill:parent;anchors.margins:16;spacing:10
@@ -177,7 +178,7 @@ Item {
                                     IsleText{text:"Reload the interface and services. Note drafts and settings are preserved; your apps stay open.";Layout.fillWidth:true;wrapMode:Text.WordWrap;color:Store.muted;font.pixelSize:11}
                                 }
                                 IsleButton{iconName:"reboot";text:Store.restarting?"Restarting…":"Restart shell";showText:true
-                                    enabled:Store.connected&&!Store.restarting&&!Store.recording.active&&!Store.recording.stopping&&!Store.annotation&&!Store.displayPreview&&!Store.placementPending&&Object.keys(Store.settingsPending).length===0
+                                    enabled:Store.connected&&!Store.updates.busy&&!Store.restarting&&!Store.recording.active&&!Store.recording.stopping&&!Store.annotation&&!Store.displayPreview&&!Store.placementPending&&Object.keys(Store.settingsPending).length===0
                                     hint:"Finish active captures, recordings or pending settings changes first."
                                     onClicked:Store.restartShell()}
                             }

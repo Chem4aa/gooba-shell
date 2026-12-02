@@ -1,5 +1,8 @@
 {
   "version": 1,
+  "updates": {
+    "automatic": true
+  },
   "gaming": {
     "enabled": false
   },

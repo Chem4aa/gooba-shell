@@ -136,7 +136,7 @@ Rectangle {
    }
    MouseArea {
     id:mouse;drag.target:dragSource;anchors.fill:parent;hoverEnabled:true;acceptedButtons:Qt.LeftButton|Qt.RightButton
-    onPressed:event=>{if(event.button===Qt.RightButton){if(!pane.selectedUris.has(entry.modelData.uri))pane.choose(entry.index,event.modifiers);manager.activePane=pane;manager.showMenu(mapToItem(manager,event.x,event.y));}else if(!pane.selectedUris.has(entry.modelData.uri) || event.modifiers)pane.choose(entry.index,event.modifiers);else {manager.activePane=pane;pane.forceActiveFocus();}}
+    onPressed:event=>{if(event.button===Qt.RightButton){if(!pane.selectedUris.has(entry.modelData.uri))pane.choose(entry.index,event.modifiers);manager.activePane=pane;manager.showMenu(mapToItem(manager,event.x,event.y),entry.modelData);}else if(!pane.selectedUris.has(entry.modelData.uri) || event.modifiers)pane.choose(entry.index,event.modifiers);else {manager.activePane=pane;pane.forceActiveFocus();}}
     onDoubleClicked:pane.open(entry.modelData)
    }
    IsleToolTip{visible:mouse.containsMouse;text:entry.modelData.name+'\n'+entry.modelData.mime}

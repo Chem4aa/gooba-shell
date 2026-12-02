@@ -21,6 +21,7 @@ import shortcuts
 import appearance
 import social
 from security_manager import Security
+from updates import Updates
 from displays import Displays
 from profile_theme import set_picture, write_lock
 from notification_policy import game_visible
@@ -62,7 +63,7 @@ class Service:
         self.game=GameEffects(RUNTIME/"game-effects.json"); self.notes=Notes(CONFIG/"notes")
         self.recorder=Recorder(Path.home()/"Videos/Recordings",emit)
         self.displays=Displays(CONFIG,RUNTIME,run)
-        self.security=Security(CONFIG,emit);self.usage=UsageMonitor();self.tasks=TaskMonitor();self.last_chime=0;self.desktop_signature=None;self.animation_signature=None;self.border_signature=None;self.library_task=None
+        self.updates=Updates(CONFIG,self.config,emit);self.security=Security(CONFIG,emit);self.usage=UsageMonitor();self.tasks=TaskMonitor();self.last_chime=0;self.desktop_signature=None;self.animation_signature=None;self.border_signature=None;self.library_task=None
         self.wp=Wallpapers(RUNTIME,CACHE,emit); self.monitors=[]; self.clients=[]; self.state={}
         self.apps=applications(); self.open=False; self.locked=False; self.wake=asyncio.Event(); self.stop=asyncio.Event()
         self.wp_lock=asyncio.Lock(); self.lock=asyncio.Lock(); self.prev_cpu=None; self.pending=None; self.palette_key=None
@@ -339,10 +340,15 @@ class Service:
             self.reload_settings()
             op=msg.get('op'); val=msg.get('value'); key=msg.get('key','')
             if op=='shell-restart':
-                if self.recorder.status()['active'] or self.displays.pending() or self.pending:
-                    emit({'restartError':'Finish recording or confirm pending display/placement changes before restarting.'})
+                if self.updates.state['busy'] or self.recorder.status()['active'] or self.displays.pending() or self.pending:
+                    emit({'restartError':'Finish updates, recording or pending display/placement changes before restarting.'})
                 else:
                     emit({'shellRestart':True});self.stop.set()
+            elif op=='update-status':self.updates.publish()
+            elif op=='update-check':self.updates.start('check')
+            elif op=='update-install':
+                if self.recorder.status()['active'] or self.displays.pending() or self.pending:raise ValueError('Finish recording and confirm pending display changes before updating.')
+                self.updates.start('install',str(val))
             elif op=='appearance-list':
                 try:emit({'appearanceAssets':await asyncio.to_thread(appearance.catalog,CACHE),'appearanceError':''})
                 except Exception as error:emit({'appearanceError':str(error)})
@@ -648,13 +654,15 @@ class Service:
         self.send_config(); emit({'palette':self.current_palette,'displayPreview':self.displays.pending()})
         loop=asyncio.get_running_loop()
         for sig in (signal.SIGTERM,signal.SIGINT): loop.add_signal_handler(sig,self.stop.set)
-        tasks=[asyncio.create_task(self.policy_loop()),asyncio.create_task(self.cycle()),asyncio.create_task(self.hypr_events()),asyncio.create_task(self.stdin()),asyncio.create_task(audio_loop(self.config,RUNTIME,emit))]
+        self.updates.publish()
+        tasks=[asyncio.create_task(self.updates.loop()),asyncio.create_task(self.policy_loop()),asyncio.create_task(self.cycle()),asyncio.create_task(self.hypr_events()),asyncio.create_task(self.stdin()),asyncio.create_task(audio_loop(self.config,RUNTIME,emit))]
         await self.stop.wait()
         if self.library_task:tasks.append(self.library_task)
         if getattr(self,'profile_task',None):tasks.append(self.profile_task)
         for task in tasks: task.cancel()
         await asyncio.gather(*tasks,return_exceptions=True)
         if self.idle and self.idle.returncode is None:self.idle.terminate();await self.idle.wait()
+        await self.updates.close()
         await self.security.cancel()
         await self.recorder.stop()
         await self.wp.close()

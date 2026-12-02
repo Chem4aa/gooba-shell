@@ -45,6 +45,7 @@ QtObject {
     property string wallpaperApplied: ""
     property var annotation: null
     property bool annotationSaving:false
+    property var updates:({busy:false,installed:"",status:"Not checked yet",release:null,restartRequired:false})
     property var security:({running:false,status:"Idle · manual scans only",report:null})
     property var usage:({history:[],cores:[],gpuDetails:[]})
     property string panel: "home"
@@ -99,6 +100,8 @@ QtObject {
     function search(text) { query=text; panel="search"; debounce.restart(); }
     function activate(row) { if(!row)return; if(row.kind==="app" || row.kind==="window")close(); send({op:"activate",kind:row.kind,value:row.id}); }
     function receive(m) {
+        if(m.updates)updates=m.updates;
+        if(m.updateAvailable)notify({id:-Date.now(),app:"Gooba Shell",summary:"Shell update available",body:m.updateAvailable+" is available. Open Settings → Advanced to install it.",icon:"system-software-update",image:"",silent:true});
         if(m.security)security=m.security;
         if(m.usage)usage=m.usage;
         if(m.restartError){restarting=false;message=m.restartError;}

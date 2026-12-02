@@ -1,5 +1,6 @@
 """Functional descriptions shared by the backend catalog and Settings UI."""
 HELP = {
+'updates.automatic':'Check stable Gooba Shell releases once per day. Installation only starts when you choose Install update.',
 'appearance.iconTheme':'Choose installed application and file icons. Shell action icons retain their rounded Gooba design.',
 'appearance.cursorTheme':'Choose an installed cursor pack. Applies to Hyprland and newly opened applications.',
 'appearance.cursorSize':'Pointer size in logical pixels. Larger pointers are easier to follow.',

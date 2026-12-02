@@ -19,6 +19,7 @@ HOME_MODULES = ['user', 'date', 'system', 'media', 'controls']
 BAR_MODULES = ['launcher', 'workspaces', 'media', 'clock', 'network', 'volume', 'battery', 'tray', 'session', 'settings']
 DEFAULTS = {
  'version': 1,
+ 'updates': {'automatic': True},
  'gaming': {'enabled': False},
  'dock': {'enabled':False,'monitor':'','iconSize':40,'padding':10,'spacing':6,'autoHide':False,'hideDelay':650,'margin':12,'showRunning':True,'pins':['browser','fileExplorer','terminal','notepad']},
  'weather': {'location':'','units':'celsius'},
@@ -148,6 +149,7 @@ SCHEMA = [
  ('Notifications','notifications.dnd','Do not disturb','bool',[]),
  ('Notifications','notifications.timeout','Banner duration (seconds)','number',[2,30,1]),
  ('Notifications','notifications.historyLimit','History limit','number',[10,200,10]),
+ ('Advanced','updates.automatic','Automatically check for shell updates','bool',[]),
  ('Session','session.lockMinutes','Lock after minutes (0 = never)','number',[0,120,1]),
  ('Session','session.offMinutes','Display off after minutes (0 = off)','number',[0,180,1]),
  ('Session','session.suspendMinutes','Suspend after minutes (0 = off)','number',[0,240,1]),

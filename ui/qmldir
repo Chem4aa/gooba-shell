@@ -51,3 +51,5 @@ Usage 1.0 Usage.qml
 UsageGraph 1.0 UsageGraph.qml
 
 SecurityPanel 1.0 SecurityPanel.qml
+
+UpdatePanel 1.0 UpdatePanel.qml
