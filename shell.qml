@@ -86,9 +86,22 @@ ShellRoot {
         visible:Store.noteOpen
         title:"gooba shell · Notepad"
         implicitWidth:900;implicitHeight:660;minimumSize:Qt.size(620,420)
-        color:Store.colors.background
+        color:Store.slimeTheme?"transparent":Store.colors.background
         onVisibleChanged:if(!visible)Store.noteOpen=false
-        Rectangle{anchors.fill:parent;color:Store.colors.background;radius:20;border.width:1;border.color:Store.colors.border
+        Rectangle {
+            anchors.fill:parent
+            color:Qt.alpha(Store.colors.background,Store.slimeTheme?Math.min(0.95,Store.config.appearance.opacity+0.08):1)
+            radius:Store.slimeTheme?24:20
+            border.width:1
+            border.color:Store.slimeTheme?Qt.alpha(Store.accent,0.58):Store.colors.border
+            Rectangle {
+                visible:Store.slimeTheme
+                anchors.fill:parent;anchors.margins:1;radius:23
+                gradient:Gradient {
+                    GradientStop{position:0.0;color:Qt.alpha(Store.accent,0.09)}
+                    GradientStop{position:0.25;color:"transparent"}
+                }
+            }
             Notepad{anchors.fill:parent;anchors.margins:20}
         }
     }
