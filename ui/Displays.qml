@@ -76,11 +76,10 @@ ScrollView {
             }
             IsleText{anchors.centerIn:parent;visible:!root.rows.length;text:"No displays loaded";color:Store.muted}
         }
-        IsleText{Layout.fillWidth:true;text:"Drag displays to match their physical arrangement. Edges snap together; height follows resolution, scale, and rotation. Positions use desktop pixels.";wrapMode:Text.WordWrap;color:Store.muted;font.pixelSize:12}
         RowLayout {
             Layout.fillWidth:true
             IsleCombo{Layout.fillWidth:true;model:root.rows.map(r=>r.name);currentIndex:root.selected;onActivated:root.selected=currentIndex}
-            IsleButton{text:"Refresh";showText:true;enabled:Store.displayPreview===null;onClicked:Store.send({op:'displays-list'})}
+            IsleButton{iconName:"reboot";subtle:true;hint:"Refresh displays";enabled:Store.displayPreview===null;onClicked:Store.send({op:'displays-list'})}
         }
         ColumnLayout {
             visible:root.current!==null;enabled:Store.displayPreview===null;Layout.fillWidth:true;spacing:10
@@ -102,12 +101,20 @@ ScrollView {
                     Field{Layout.fillWidth:true;text:root.current?String(root.current.x):'0';onEditingFinished:root.update('x',Number(text))}
                     Field{Layout.fillWidth:true;text:root.current?String(root.current.y):'0';onEditingFinished:root.update('y',Number(text))}
                 }
-                IsleText{text:"Display enabled"}
-                IsleButton{text:root.current && root.current.enabled?'Enabled':'Disabled';showText:true;selected:root.current?root.current.enabled:false;onClicked:root.update('enabled',!root.current.enabled)}
+                IsleText{text:"Enabled"}
+                Item {
+                    Layout.preferredWidth:44;Layout.preferredHeight:24
+                    Rectangle {
+                        id:dispPill;anchors.fill:parent;radius:12
+                        readonly property bool on:!!(root.current && root.current.enabled)
+                        color:on?Store.accent:Qt.alpha(Store.colors.border,.75)
+                        Behavior on color{ColorAnimation{duration:Store.motion?120:0}}
+                        Rectangle{width:18;height:18;radius:9;y:3;x:dispPill.on?dispPill.width-width-3:3;color:dispPill.on?Store.colors.background:Store.ink;Behavior on x{NumberAnimation{duration:Store.motion?120:0;easing.type:Easing.OutCubic}}}
+                    }
+                    MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:if(root.current)root.update('enabled',!root.current.enabled)}
+                }
             }
-            IsleText{Layout.fillWidth:true;text:"Aspect ratio selects a supported resolution. Scale changes interface size. Disabling every display or overlapping displays is prevented.";wrapMode:Text.WordWrap;color:Store.muted;font.pixelSize:12}
-            IsleButton{text:"Preview changes";iconName:"monitor";showText:true;enabled:root.dirty;onClicked:Store.send({op:'displays-preview',displays:root.rows})}
-            IsleText{Layout.fillWidth:true;text:"Changes revert after 20 seconds unless you choose Keep. Confirmed layouts are restored on login.";wrapMode:Text.WordWrap;color:Store.muted;font.pixelSize:12}
+            IsleButton{text:"Preview changes";iconName:"monitor";showText:true;selected:root.dirty;enabled:root.dirty;hint:"Reverts in 20s unless confirmed";onClicked:Store.send({op:'displays-preview',displays:root.rows})}
         }
     }
 }

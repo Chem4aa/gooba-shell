@@ -31,7 +31,7 @@ def desktop_metadata(path):
     return _metadata(str(path),stat.st_mtime_ns,stat.st_size,stat.st_ino,stat.st_ctime_ns)
 
 def applications():
-    entries=[{'kind':'app','id':'gooba-notepad','title':'Gooba Notepad','detail':'Notes and plain text files','icon':'accessories-text-editor','roles':['notepad']},{'kind':'app','id':'gooba-files','title':'Gooba Files','detail':'Browse files, tabs, split view and previews','icon':'system-file-manager','roles':['fileExplorer']}];seen={'gooba-files.desktop'}
+    entries=[{'kind':'app','id':'gooba-media','title':'Gooba Media','detail':'Videos, music, photos and playlists','icon':'applications-multimedia','roles':[]},{'kind':'app','id':'gooba-notepad','title':'Gooba Notepad','detail':'Notes and plain text files','icon':'accessories-text-editor','roles':['notepad']},{'kind':'app','id':'gooba-files','title':'Gooba Files','detail':'Browse files, tabs, split view and previews','icon':'system-file-manager','roles':['fileExplorer']}];seen={'gooba-files.desktop','gooba-media.desktop'}
     roots=[Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))]+[Path(p) for p in os.environ.get('XDG_DATA_DIRS','/usr/local/share:/usr/share').split(':')]
     desktop=set(os.environ.get('XDG_CURRENT_DESKTOP','Hyprland').split(':'))
     for root in roots:
@@ -54,6 +54,7 @@ def applications():
 
 
 def resolve_application(value, entries=None):
+    if value=="gooba-media" or Path(value).name=="gooba-media.desktop":return [str(Path(__file__).resolve().parents[1]/"bin/gooba-media")]
     if value in ("gooba-files","Gooba Files") or Path(value).name=="gooba-files.desktop":return [str(Path(__file__).resolve().parents[1]/"bin/gooba-files")]
     if value=="gooba-notepad":return [str(Path(__file__).resolve().parents[1]/"bin/islectl"),"panel","notepad"]
     entries=applications() if entries is None else entries

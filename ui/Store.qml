@@ -5,12 +5,27 @@ import "Defaults.js" as Defaults
 QtObject {
     id: root
     property var config: JSON.parse(JSON.stringify(Defaults.config))
+    readonly property string shellTheme: (config && config.appearance && config.appearance.theme) || "slime"
+    readonly property bool slimeTheme: shellTheme !== "legacy"
+    readonly property var secondaryPanels: ["wallpaper", "search", "sound", "devices", "specials", "weather", "calendar"]
+    readonly property bool isSecondaryPanel: secondaryPanels.indexOf(panel) >= 0
+    readonly property string brandIconValue: (config && config.appearance && config.appearance.mainIcon) || "isle"
+    readonly property bool brandIconIsImage: brandIconValue.startsWith("file://") || brandIconValue.startsWith("/")
+    readonly property string brandIconName: brandIconIsImage ? "isle" : brandIconValue
+    readonly property url brandIconSource: brandIconIsImage ? (brandIconValue.startsWith("file://") ? brandIconValue : "file://" + brandIconValue) : ""
     property var appearanceAssets: ({icons:[],cursors:[],fonts:[]})
     property string appearanceError:""
     property var themeIcons: ({})
     function themedIcon(name) { return themeIcons[name] || Quickshell.iconPath(name,true); }
     property var catalog: Defaults.catalog
     property var state: ({user:"", hostname:"", volume:0, battery:-1, brightness:-1, cpu:0, memory:0, gpus:[], media:({title:"Nothing playing",artist:"",art:"",status:""}),monitors:[],players:({}),posters:({}),fullscreenMonitors:[]})
+    property var runningWindows: []
+    property string _windowsKey: ""
+    onStateChanged: {
+        let wins=state && state.windows ? state.windows : [];
+        let key=JSON.stringify(wins);
+        if(key!==_windowsKey){_windowsKey=key;runningWindows=wins;}
+    }
     property var colors: ({accent:"#b9a0f7",background:"#171820",card:"#22232f",text:"#f2eff9",muted:"#aaa6bb",border:"#494253",mode:"dark"})
     property var transport: null
     property bool connected: false
@@ -55,6 +70,7 @@ QtObject {
     property string audioError:""
     property bool audioDragging:false
     property var specialWorkspaces:[]
+    property var replay:({active:false,starting:false,stopping:false,saving:false,available:true,seconds:60,profile:"balanced",path:"",error:"",estimatedBufferMiB:59.5})
     property var recording:({active:false,available:true,stopping:false,path:""})
     property Timer audioPoll:Timer{interval:2000;repeat:true;running:!root.audioDragging && (root.gameOpen || (root.expanded && (root.panel==="sound" || root.panel==="gamebar")) || (root.settingsOpen && root.section==="Sound"));onTriggered:root.send({op:"audio-refresh"})}
     property var devices: ({audio:[],wifi:[],bluetooth:[]})
@@ -92,7 +108,7 @@ QtObject {
         send({op:"set",key:key,value:value,id:id});
     }
     function activeMonitor() {let m=state.monitors.find(m=>m.focused);return m?m.name:(config.island.monitor || screenNames[0] || "");}
-    function open(name, monitor) { if(name==="gamebar"){let target=monitor || activeMonitor();let wasOpen=gameOpen;close();dashboardMonitor=target;gameOpen=!wasOpen;if(gameOpen)send({op:"audio-refresh"});return;} gameOpen=false; dashboardMonitor=monitor || (expanded?dashboardMonitor:activeMonitor()); panel=name==="modules"?"tasks":name || "home"; query=""; if(panel==="notepad"){noteOpen=true;expanded=false;send({op:"open",value:false});send({op:"note-current"});return;} if(panel==="wallpaper"){wallpaperOpen=true;expanded=false;send({op:"open",value:false});send({op:"wallpaper-library"});return;} if(panel==="settings"){settingsOpen=true;expanded=false;send({op:"open",value:false});return;} expanded=true;send({op:"open",value:true});if(panel==="devices" || panel==="sound")send({op:"devices"}); }
+    function open(name, monitor) { if(name==="gamebar"){let target=monitor || activeMonitor();let wasOpen=gameOpen;close();dashboardMonitor=target;gameOpen=!wasOpen;if(gameOpen)send({op:"audio-refresh"});return;} gameOpen=false; dashboardMonitor=monitor || (expanded?dashboardMonitor:activeMonitor()); panel=name==="modules"?"tasks":name || "home"; query=""; if(panel==="notepad"){noteOpen=true;expanded=false;send({op:"open",value:false});send({op:"note-current"});return;} if(panel==="wallpaper"){if(slimeTheme){wallpaperOpen=false;expanded=true;send({op:"open",value:true});send({op:"wallpaper-library"});return;}wallpaperOpen=true;expanded=false;send({op:"open",value:false});send({op:"wallpaper-library"});return;} if(panel==="settings"){settingsOpen=true;expanded=false;send({op:"open",value:false});return;} expanded=true;send({op:"open",value:true});if(panel==="devices" || panel==="sound")send({op:"devices"});if(panel==="tasks")send({op:"tasks"});if(panel==="usage")send({op:"usage"}); }
     function close() { gameOpen=false; expanded=false; query=""; send({op:"open",value:false}); }
     function closeSettings() { recordingShortcut=false;settingsOpen=false; }
     function toggle(monitor) { if(expanded && (!monitor || monitor===dashboardMonitor))close();else open("home",monitor); }
@@ -130,6 +146,7 @@ QtObject {
         if(m.weatherLoading!==undefined)weatherLoading=m.weatherLoading;
         if(m.weatherError!==undefined)weatherError=m.weatherError;
         if(m.layoutChanged)notify({id:-Date.now(),app:"gooba shell",summary:"Keyboard layout",body:m.layoutChanged,icon:"input-keyboard",silent:true});
+        if(m.usageAlert)notify(m.usageAlert);
         if(m.state)state=Object.assign({},state,m.state);
         if(m.palette)colors=m.palette;
         if(m.results && m.query===query.trim())results=m.results;
@@ -138,6 +155,9 @@ QtObject {
         if(m.audioStreams && !audioDragging)audioStreams=m.audioStreams;
         if(m.audioError!==undefined)audioError=m.audioError;
         if(m.specialWorkspaces)specialWorkspaces=m.specialWorkspaces;
+        if(m.replay)replay=m.replay;
+        if(m.replayError)notify({id:-Date.now(),app:"Gooba Shell",summary:"Instant Replay",body:m.replayError,icon:"camera-video",silent:true});
+        if(m.replaySaved)notify({id:-Date.now(),app:"Gooba Shell",summary:"Clip saved",body:m.replaySaved,icon:"camera-video",silent:true});
         if(m.recording)recording=m.recording;
         if(m.recordingError)notify({id:-Date.now(),app:"gooba shell",summary:"Recording ended",body:m.recordingError,icon:"camera-video",silent:true});
         if(m.tasks)tasks=m.tasks;

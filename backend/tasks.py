@@ -5,13 +5,17 @@ import signal
 import time
 
 
+PAGE_SIZE=os.sysconf('SC_PAGE_SIZE')
+CLK_TCK=os.sysconf('SC_CLK_TCK')
+
+
 def read_process(folder):
     raw=(folder/'stat').read_text()
     left=raw.index('('); right=raw.rindex(')')
     fields=raw[right+2:].split()
     return {'pid':int(raw[:left].strip()), 'name':raw[left+1:right], 'state':fields[0],
             'ppid':int(fields[1]), 'ticks':int(fields[11])+int(fields[12]),
-            'start':fields[19], 'memory':int(fields[21])*os.sysconf('SC_PAGE_SIZE'),
+            'start':fields[19], 'memory':int(fields[21])*PAGE_SIZE,
             'uid':folder.stat().st_uid}
 
 
@@ -30,14 +34,14 @@ class TaskMonitor:
 
     def sample(self):
         now=time.monotonic();elapsed=now-self.last if self.last else 0
-        rows=[];current={};protected=self.protected();hz=os.sysconf('SC_CLK_TCK')
+        rows=[];current={};protected=self.protected();hz=CLK_TCK;uid=os.getuid()
         for folder in self.root.iterdir():
             if not folder.name.isdigit():continue
             try: row=read_process(folder)
             except (OSError,ValueError,IndexError):continue
             identity=(row['pid'],row['start']);ticks=row.pop('ticks')
             row['cpu']=round(max(0,ticks-self.previous.get(identity,ticks))/hz/elapsed*100,1) if elapsed else None
-            row['canEnd']=row['uid']==os.getuid() and row['pid'] not in protected
+            row['canEnd']=row['uid']==uid and row['pid'] not in protected
             current[identity]=ticks;rows.append(row)
         self.previous=current;self.last=now
         return sorted(rows,key=lambda r: (-(r['cpu'] or 0),-r['memory'],r['pid']))

@@ -501,3 +501,11 @@ The Rust evaluation, measured workload timings and recommended decision gates ar
 ## Updates
 
 Check for stable releases in Settings → System → Advanced. Automatic daily checking can be disabled. The current updater requires a public repository; private-repository authentication is not implemented. See [release packaging and recovery](docs/UPDATES.md).
+
+## Instant Replay
+
+Enable a rolling GPU replay buffer in Super+G and save recent gameplay with Super+Alt+R. Replay starts off. See [clip controls and GPU performance validation](docs/INSTANT_REPLAY.md).
+
+## Gooba Media
+
+Watch videos, listen to music and browse photos in a standalone window themed by the shell. Launch **Gooba Media**, run `gooba-media`, or choose it through Gooba Files’ **Open with** menu. [Controls and supported features](docs/MEDIA_PLAYER.md).

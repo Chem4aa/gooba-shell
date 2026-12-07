@@ -9,7 +9,8 @@ ColumnLayout {
     onVisibleChanged:if(visible)field.forceActiveFocus()
     RowLayout {
         Layout.fillWidth:true;spacing:12
-        IsleIcon{name:"search";color:Store.accent;Layout.preferredWidth:26;Layout.preferredHeight:26}
+        BrandIcon{visible:Store.slimeTheme;color:Store.accent;Layout.preferredWidth:28;Layout.preferredHeight:28}
+        IsleIcon{visible:!Store.slimeTheme;name:"search";color:Store.accent;Layout.preferredWidth:26;Layout.preferredHeight:26}
     Field {
         id:field;Layout.fillWidth:true;implicitHeight:48
         placeholderText:"Search apps, windows, actions, or calculate…"
@@ -29,9 +30,9 @@ ColumnLayout {
         delegate:IsleButton {
             required property var modelData
             required property int index
-            width:list.width;implicitHeight:54;selected:ListView.isCurrentItem
+            width:list.width;implicitHeight:Store.slimeTheme?48:54;selected:ListView.isCurrentItem;subtle:Store.slimeTheme && !ListView.isCurrentItem
             iconName:modelData.kind==="app"?"modules":modelData.kind==="window"?"monitor":modelData.kind==="calculation"?"calculator":(["settings","wallpaper","notifications","home","session"].indexOf(modelData.id)>=0?modelData.id:"action")
-            iconSize:26;showText:true;alignLeft:true
+            iconSize:24;showText:true;alignLeft:true
             iconSource:modelData.kind==="app" && modelData.icon?(modelData.icon.startsWith("/")?"file://"+modelData.icon:Store.themedIcon(modelData.icon)):""
             text:modelData.title+"   ·   "+(modelData.detail || modelData.kind)
             onClicked:Store.activate(modelData)

@@ -18,6 +18,12 @@ hl.unbind=function(key)
  return unbind(key)
 end
 function M.finish()
+ -- Register before the catalog is written so the clip shortcut is remappable.
+ if not rows['alt+super+r'] then
+  local ctl=os.getenv('HOME')..'/.config/gooba-shell/app/bin/islectl'
+  local quoted="'"..ctl:gsub("'", "'\\''").."'"
+  hl.bind('SUPER + ALT + R',hl.dsp.exec_cmd(quoted..' replay-save'))
+ end
  hl.bind=bind;hl.unbind=unbind
  local base=os.getenv('HOME')..'/.config/gooba-shell/'
  local overrides={}
@@ -31,7 +37,7 @@ function M.finish()
   end
   for k,v in pairs(vars) do if k:sub(1,2)=='kb' then label(v,k:sub(3)) end end
  end
- local fixed={['super+super_l']='Home / Spotlight',['super+space']='Home / Spotlight',['ctrl+super+i']='Settings',['super+g']='Game bar',['ctrl+super+s']='Special workspace manager',['super+w']='Default browser',['super+e']='Default file manager',['super+t']='Default terminal',['super+n']='Gooba notepad',['print']='Screenshot region',['shift+super+s']='Screenshot region',['alt+w']='Wallpaper gallery'}
+ local fixed={['alt+super+r']='Save Instant Replay clip',['super+super_l']='Home / Spotlight',['super+space']='Home / Spotlight',['ctrl+super+i']='Settings',['super+g']='Game bar',['ctrl+super+s']='Special workspace manager',['super+w']='Default browser',['super+e']='Default file manager',['super+t']='Default terminal',['super+n']='Gooba notepad',['print']='Screenshot region',['shift+super+s']='Screenshot region',['alt+w']='Wallpaper gallery'}
  local ids={};for id in pairs(rows) do ids[#ids+1]=id end;table.sort(ids)
  local f=io.open(base..'hypr/shortcuts-catalog.tsv.tmp','w')
  for _,id in ipairs(ids) do

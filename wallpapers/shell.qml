@@ -5,10 +5,11 @@ import Quickshell.Wayland
 ShellRoot {
     id:root
     property string monitor:Quickshell.env("GOOBA_WALLPAPER_MONITOR")
+    readonly property var targetScreen:Quickshell.screens.find(s=>s.name===root.monitor) || null
     function report(generation,error,fallback) { console.log("GOOBA_WALLPAPER "+JSON.stringify({generation:generation,error:error,fallback:fallback})); }
     PanelWindow {
-        screen:Quickshell.screens.find(s=>s.name===root.monitor) || null
-        visible:!!screen
+        screen:root.targetScreen
+        visible:root.targetScreen!==null
         anchors{left:true;right:true;top:true;bottom:true}
         exclusionMode:ExclusionMode.Ignore; color:"#08090b"
         WlrLayershell.layer:WlrLayer.Background

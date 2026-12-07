@@ -53,3 +53,13 @@ UsageGraph 1.0 UsageGraph.qml
 SecurityPanel 1.0 SecurityPanel.qml
 
 UpdatePanel 1.0 UpdatePanel.qml
+
+ReplayControls 1.0 ReplayControls.qml
+
+MediaSeek 1.0 MediaSeek.qml
+GoobaPlayer 1.0 GoobaPlayer.qml
+BrandIcon 1.0 BrandIcon.qml
+SlimeMeniscus 1.0 SlimeMeniscus.qml
+SlimeWorkspaces 1.0 SlimeWorkspaces.qml
+SlimeToggle 1.0 SlimeToggle.qml
+SlimeNavRail 1.0 SlimeNavRail.qml

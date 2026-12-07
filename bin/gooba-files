@@ -1,11 +1,66 @@
 #!/usr/bin/env python3
 """Open a standalone, dynamically themed Gooba Files window."""
-import os,sys
+import os, sys
 from pathlib import Path
-root=Path(__file__).resolve().parents[1]
-if len(sys.argv)>1:
-    location=sys.argv[1]
-    if location.startswith('-'):
-        print('Usage: gooba-files [folder path or URI]');sys.exit(0 if location in ('--help','-h') else 2)
-    os.environ['GOOBA_FILES_LOCATION']=location
-os.execvp('quickshell',['quickshell','-p',str(root/'files.qml')])
+from urllib.parse import unquote, urlsplit
+
+root = Path(__file__).resolve().parents[1]
+args = sys.argv[1:]
+select_uri = ''
+props_uri = ''
+location = ''
+
+i = 0
+while i < len(args):
+    arg = args[i]
+    if arg in ('--help', '-h'):
+        print('Usage: gooba-files [--select URI | --properties URI | folder path or URI]')
+        sys.exit(0)
+    elif arg == '--select' and i + 1 < len(args):
+        select_uri = args[i + 1]
+        i += 2
+    elif arg == '--properties' and i + 1 < len(args):
+        props_uri = args[i + 1]
+        i += 2
+    elif arg.startswith('-'):
+        print('Usage: gooba-files [--select URI | --properties URI | folder path or URI]')
+        sys.exit(2)
+    else:
+        location = arg
+        i += 1
+
+
+def to_local_path(value):
+    parsed = urlsplit(value)
+    if parsed.scheme == 'file':
+        return Path(unquote(parsed.path))
+    if not parsed.scheme:
+        return Path(os.path.abspath(os.path.expanduser(value)))
+    return None
+
+
+target = select_uri or props_uri
+if target:
+    p = to_local_path(target)
+    if p is not None:
+        if p.exists() and not p.is_dir():
+            location = p.parent.as_uri()
+            if select_uri:
+                os.environ['GOOBA_FILES_SELECT'] = p.as_uri()
+            if props_uri:
+                os.environ['GOOBA_FILES_PROPERTIES'] = p.as_uri()
+        else:
+            location = p.as_uri()
+            if props_uri:
+                os.environ['GOOBA_FILES_PROPERTIES'] = p.as_uri()
+    else:
+        location = target
+elif location:
+    p = to_local_path(location)
+    if p is not None and p.exists() and not p.is_dir():
+        os.environ['GOOBA_FILES_SELECT'] = p.as_uri()
+        location = p.parent.as_uri()
+
+if location:
+    os.environ['GOOBA_FILES_LOCATION'] = location
+os.execvp('quickshell', ['quickshell', '-p', str(root / 'files.qml')])

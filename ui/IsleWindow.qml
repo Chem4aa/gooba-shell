@@ -24,6 +24,18 @@ PanelWindow {
             width:island.hideBar?0:island.surface.width
             height:island.hideBar?0:island.surface.height
             Region {
+                x:island.anchorBar.visible?island.anchorBar.x:0
+                y:island.anchorBar.visible?island.anchorBar.y:0
+                width:island.anchorBar.visible?island.anchorBar.width:0
+                height:island.anchorBar.visible?island.anchorBar.height:0
+            }
+            Region {
+                x:island.mediaBubble.visible?island.mediaBubble.x:0
+                y:island.mediaBubble.visible?island.mediaBubble.y:0
+                width:island.mediaBubble.visible?island.mediaBubble.width:0
+                height:island.mediaBubble.visible?island.mediaBubble.height:0
+            }
+            Region {
                 x:Store.config.island.edge==="right"?window.width-6:island.vertical?0:island.surface.x
                 y:Store.config.island.edge==="bottom"?window.height-6:island.vertical?island.surface.y:0
                 width:Store.config.island.autoHide && !(Store.config.island.hideFullscreen && island.fullscreen)?(island.vertical?6:island.surface.width):0

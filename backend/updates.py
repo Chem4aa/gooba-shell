@@ -105,6 +105,11 @@ def install(base,tag):
     if (base/name).is_file():shutil.copy2(base/name,backup/name)
    if (base/'hypr').is_dir():shutil.copytree(base/'hypr',backup/'hypr')
    exchange(app,backup/'app');committed=True
+   # Keep only the 2 most recent update rollback snapshots to avoid unbounded disk growth.
+   updates_dir=base/'backups/updates'
+   if updates_dir.is_dir():
+    old=sorted([d for d in updates_dir.iterdir() if d.is_dir()],key=lambda d:d.stat().st_mtime,reverse=True)[2:]
+    for stale in old:shutil.rmtree(stale,ignore_errors=True)
    return {'installed':tag,'backup':str(backup),'restartRequired':True}
   finally:
    if not committed:shutil.rmtree(backup,ignore_errors=True)

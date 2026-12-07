@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Open a themed Gooba Media window, optionally with a queue of local files."""
+import json,os,sys
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+if any(arg in ('--help','-h') for arg in sys.argv[1:]):
+ print('Usage: gooba-media [file paths or file:// URLs…]');sys.exit(0)
+sys.path.insert(0,str(root/'backend'))
+from media_library import queue
+rows,errors=queue(sys.argv[1:])
+if errors:print('\n'.join(errors),file=sys.stderr)
+if sys.argv[1:] and not rows:sys.exit(2)
+os.environ['GOOBA_MEDIA_FILES']=json.dumps([row['uri'] for row in rows])
+os.execvp('quickshell',['quickshell','-p',str(root/'media.qml')])

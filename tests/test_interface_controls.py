@@ -24,7 +24,7 @@ class ShortcutTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    base=Path(d)/'.config/gooba-shell/hypr';base.mkdir(parents=True)
    (base/'shortcuts-overrides.lua').write_text('return {["super+s"]="CTRL + S"}')
-   script='''local calls={};hl={bind=function(k,a,f) calls[k]={a,f} end,unbind=function(k) calls[k]=nil end}
+   script='''local calls={};hl={dsp={exec_cmd=function(cmd) return cmd end},bind=function(k,a,f) calls[k]={a,f} end,unbind=function(k) calls[k]=nil end}
 local original=hl.bind
 local map=dofile(PATH)
 hl.bind('SUPER + S','old',{locked=true})
@@ -32,6 +32,7 @@ hl.unbind('SUPER + S')
 hl.bind('SUPER + S','new',{release=true})
 map.finish()
 assert(hl.bind==original)
+assert(calls['SUPER + ALT + R'][1]:match('replay%-save$'))
 assert(calls['SUPER + S']==nil)
 assert(calls['CTRL + S'][1]=='new' and calls['CTRL + S'][2].release)
 '''.replace('PATH',json.dumps(str(ROOT/'config/hypr/shortcuts.lua')))

@@ -10,7 +10,11 @@ Item {
    delegate:Tile {
     required property var modelData
     Layout.fillWidth:true;Layout.fillHeight:true
-    color:(hit.containsMouse || activeFocus)?Qt.alpha(Store.accent,.18):Store.colors.card
+    glowing:hit.containsMouse || activeFocus
+    radius:Store.slimeTheme ? 22 : Store.config.appearance.cardRadius
+    color:(hit.containsMouse || activeFocus)?Qt.alpha(Store.accent,Store.slimeTheme ? .24 : .18):Qt.alpha(Store.colors.card, Store.slimeTheme ? .76 : 1)
+    border.color:(hit.containsMouse || activeFocus)?Store.accent:(Store.slimeTheme ? Qt.alpha(Store.accent,.24) : Store.colors.border)
+    Behavior on color { ColorAnimation { duration: Store.motion ? 120 : 0 } }
     ColumnLayout{anchors.centerIn:parent;spacing:12
      IsleIcon{name:modelData.icon;color:Store.accent;Layout.preferredWidth:48;Layout.preferredHeight:48;Layout.alignment:Qt.AlignHCenter}
      IsleText{text:modelData.title;Layout.alignment:Qt.AlignHCenter;font.pixelSize:16}

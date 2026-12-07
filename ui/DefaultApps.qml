@@ -7,20 +7,19 @@ ScrollView {
     clip:true;contentWidth:availableWidth
     Component.onCompleted:Store.send({op:"applications"})
     ColumnLayout {
-        width:root.availableWidth;spacing:14
-        IsleText{text:"Choose the applications opened by your Super shortcuts.";Layout.fillWidth:true;wrapMode:Text.WordWrap;color:Store.muted}
+        width:root.availableWidth;spacing:10
         Repeater {
             model:[{key:"browser",title:"Web browser",shortcut:"Super+W"},{key:"fileExplorer",title:"File explorer",shortcut:"Super+E"},{key:"terminal",title:"Terminal",shortcut:"Super+T"},{key:"notepad",title:"Notepad",shortcut:"Super+N"}]
             delegate:Tile {
                 id:row
                 required property var modelData
-                Layout.fillWidth:true;implicitHeight:90
+                Layout.fillWidth:true;implicitHeight:72
                 RowLayout {
-                    anchors.fill:parent;anchors.margins:16;spacing:18
+                    anchors.fill:parent;anchors.leftMargin:16;anchors.rightMargin:16;spacing:16
                     ColumnLayout {
-                        Layout.fillWidth:true
-                        IsleText{text:row.modelData.title;font.pixelSize:17}
-                        IsleText{text:row.modelData.shortcut;color:Store.accent}
+                        Layout.fillWidth:true;spacing:1
+                        IsleText{text:row.modelData.title;font.pixelSize:15;font.bold:true}
+                        IsleText{text:row.modelData.shortcut;color:Store.accent;font.pixelSize:11}
                     }
                     IsleCombo {
                         id:picker

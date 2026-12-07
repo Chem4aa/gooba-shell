@@ -2,7 +2,7 @@
 import argparse,json,os,socket,sys
 from pathlib import Path
 p=argparse.ArgumentParser(description='Control gooba shell')
-p.add_argument('op',choices=['game-mode','annotate','dpms','toggle','panel','lock','locked','doctor','placement-revert','export','import','json'])
+p.add_argument('op',choices=['replay-save','replay-stop','replay-status','game-mode','annotate','dpms','toggle','panel','lock','locked','doctor','placement-revert','export','import','json'])
 p.add_argument('value',nargs='?'); a=p.parse_args()
 msg=json.loads(a.value) if a.op=='json' else {'op':a.op,'value':a.value}
 if a.op=='locked': msg['value']=a.value=='true'

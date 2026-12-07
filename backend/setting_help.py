@@ -1,6 +1,11 @@
 """Functional descriptions shared by the backend catalog and Settings UI."""
 HELP = {
+'replay.seconds':'How much recent gameplay is kept in RAM. Takes effect next time Instant Replay starts; enable it in Super+G. Nothing is recorded while replay is off.',
+'replay.profile':'Efficient: 720p/30 FPS at 4 Mbps. Balanced: 1080p/30 FPS at 8 Mbps. Smooth: 1080p/60 FPS at 12 Mbps. Changes apply on the next start; GPU encoding is required.',
+'replay.audio':'Include the default audio output in clips. The microphone is not captured. Applies next time replay starts.',
 'updates.automatic':'Check stable Gooba Shell releases once per day. Installation only starts when you choose Install update.',
+'appearance.theme':'Switch between the minimalist metaball Slime island design and the Legacy Gooba Shell layout. Both themes follow your wallpaper color palette.',
+'appearance.mainIcon':'Choose the main logo shown on the bar launcher button, Settings header, and Gooba Media. Supports built-in icons or a custom PNG/SVG image.',
 'appearance.iconTheme':'Choose installed application and file icons. Shell action icons retain their rounded Gooba design.',
 'appearance.cursorTheme':'Choose an installed cursor pack. Applies to Hyprland and newly opened applications.',
 'appearance.cursorSize':'Pointer size in logical pixels. Larger pointers are easier to follow.',
@@ -104,6 +109,12 @@ HELP = {
 'notifications.dnd':'Hide notification banners and silence their sounds while retaining notifications in the history.',
 'notifications.timeout':'How long an incoming notification banner remains visible before disappearing.',
 'notifications.historyLimit':'Maximum number of notifications retained in this shell session. Older entries are removed when the limit is reached.',
+'notifications.usageAlerts':'Send a notification when CPU, RAM, GPU, or root disk usage exceeds the limits below. Respects Do Not Disturb and game suppression.',
+'notifications.cpuThreshold':'Trigger a high-CPU alert when overall CPU utilization reaches or exceeds this percentage.',
+'notifications.memoryThreshold':'Trigger a high-memory alert when RAM utilization reaches or exceeds this percentage.',
+'notifications.gpuThreshold':'Trigger a high-GPU alert when any monitored GPU reaches or exceeds this utilization percentage.',
+'notifications.diskThreshold':'Trigger a low-space alert when the root filesystem usage reaches or exceeds this percentage.',
+'notifications.alertCooldown':'Minimum minutes to wait before repeating an alert for the same resource while it stays high.',
 'session.lockMinutes':'Idle time before locking. Zero disables automatic locking, including before suspend; Super+L still locks manually.',
 'session.offMinutes':'Idle time before turning displays off. Zero disables this timer; keyboard or mouse activity turns displays back on.',
 'session.suspendMinutes':'Idle time before suspending the computer. Zero disables automatic suspend.'

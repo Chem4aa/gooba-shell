@@ -14,35 +14,85 @@ Rectangle {
  property string sortBy:'name'
  property bool descending:false
  property var places:[]
+ property var disks:[]
  property var bookmarks:[]
  property var preview:({})
  property string previewId:''
+ property var propertiesData:({})
+ property var propertiesDisk:null
+ property var propertiesHistory:[]
+ property string propertiesId:''
+ property var usageData:null
+ property string usageId:''
  property var jobs:({})
  property bool busy:Object.keys(jobs).some(k=>!jobs[k].finished)
  property string notice:''
  property string home:''
  property string initialLocation:''
+ property var pickerConfig:null
+ property string selectUri:''
+ property string propertiesUri:''
+ readonly property bool isPicker:!!pickerConfig&&!!pickerConfig.mode
+ readonly property string pickerMode:isPicker?pickerConfig.mode:''
+ property int activeFilterIndex:0
+ property bool pickerFinished:false
+ property string overwriteTargetUri:''
+ property string overwriteTargetName:''
+ signal pickerSubmitted()
+ readonly property var pickerFilters:{
+  if(!isPicker||!pickerConfig.filters||!pickerConfig.filters.length)return [];
+  let list=pickerConfig.filters.slice();
+  let hasAll=list.some(f=>(f.globs||[]).indexOf('*')>=0||(f.globs||[]).indexOf('*.*')>=0);
+  if(!hasAll)list.push({label:'All files',globs:['*'],mimes:[]});
+  return list;
+ }
+ readonly property var activeFilter:(pickerFilters.length&&activeFilterIndex>=0&&activeFilterIndex<pickerFilters.length)?pickerFilters[activeFilterIndex]:null
  property string dialogAction:''
  property var dialogSources:[]
  property string dialogDestination:''
  property var openApps:[]
  property string openUri:''
+ property string openExt:''
  property var contextRow:null
  property var pasteTargets:({})
+ property var draggingUris:[]
  function send(msg){msg.id=msg.id||'files-'+(++serial);command(msg);return msg.id;}
- function bytes(n){if(n<1024)return n+' B';let i=Math.min(3,Math.floor(Math.log(n)/Math.log(1024)));return (n/Math.pow(1024,i)).toFixed(1)+' '+['B','KiB','MiB','GiB'][i];}
+ function bytes(n){if(!n||n<1024)return (n||0)+' B';let i=Math.min(4,Math.floor(Math.log(n)/Math.log(1024)));return (n/Math.pow(1024,i)).toFixed(1)+' '+['B','KiB','MiB','GiB','TiB'][i];}
  function receive(msg){
-  if(msg.init){let d=msg.init;if(d.config.appearance)Store.config=d.config;if(d.palette.accent)Store.colors=d.palette;places=d.places;home=d.home;let p=d.preferences;view=p.view||'grid';hidden=!!p.hidden;sortBy=p.sort||'name';descending=!!p.descending;bookmarks=p.bookmarks||[];if(!leftPane.tabs.length)leftPane.newTab(initialLocation||home);}
+  if(msg.init){let d=msg.init;if(d.config.appearance)Store.config=d.config;if(d.palette.accent)Store.colors=d.palette;places=d.places;disks=d.disks||[];home=d.home;let p=d.preferences;view=p.view||'grid';hidden=!!p.hidden;sortBy=p.sort||'name';descending=!!p.descending;bookmarks=p.bookmarks||[];if(selectUri)leftPane.pendingSelectUri=selectUri;if(!leftPane.tabs.length)leftPane.newTab(initialLocation||home);if(propertiesUri){let pu=propertiesUri;propertiesUri='';Qt.callLater(()=>openProperties({uri:pu,name:decodeURIComponent(pu.replace(/\/$/,'').split('/').pop())||'/'}));}}
+  if(msg.disks)disks=msg.disks;
   if(msg.listing){for(let p of [leftPane,rightPane])if(p.requestId===msg.id)p.accept(msg.listing);}
   if(msg.preview&&msg.id===previewId)preview=msg.preview;
+  if(msg.properties&&msg.id===propertiesId)propertiesData=msg.properties;
+  if(msg.usage&&msg.id===usageId)usageData=msg.usage;
   if(msg.clipboard){let destination=pasteTargets[msg.id];if(destination)operate(msg.clipboard.cut?'move':'copy',msg.clipboard.sources,destination);}
   if(msg.openWith){openApps=msg.openWith;openWith.open();}
-  if(msg.job){let j=Object.assign({},jobs);j[msg.job.id]=msg.job;jobs=j;if(msg.job.finished){notice=msg.job.error||'Completed '+msg.job.action+' · '+msg.job.count+' items';leftPane.load(true);if(split)rightPane.load(true);}}
+  if(msg.job){let j=Object.assign({},jobs);j[msg.job.id]=msg.job;jobs=j;if(msg.job.finished){notice=msg.job.error||'Completed '+msg.job.action+' · '+msg.job.count+' items';leftPane.load(true);if(split)rightPane.load(true);send({op:'disks'});}}
   if(msg.notice)notice=msg.notice;
-  if(msg.error){notice=msg.error;for(let p of [leftPane,rightPane])if(p.requestId===msg.id){p.loading=false;p.error=msg.error;p.rows=[];}}
+  if(msg.error){notice=msg.error;for(let p of [leftPane,rightPane])if(p.requestId===msg.id){p.loading=false;p.error=msg.error;p.rows=[];}if(msg.id===usageId&&usageData)usageData=Object.assign({},usageData,{scanning:false});}
  }
  function save(){send({op:'save',view:view,hidden:hidden,sort:sortBy,descending:descending,bookmarks:bookmarks});}
- function refresh(){leftPane.load(true);if(split)rightPane.load(true);save();}
+ function refresh(){leftPane.load(true);if(split)rightPane.load(true);send({op:'disks'});save();}
+ function openProperties(row,disk,pushHistory){
+  let uri=disk?disk.uri:(row?row.uri:activePane.uri);
+  if(!uri)return;
+  if(pushHistory&&propertiesData&&(propertiesData.uri||propertiesDisk)){let h=propertiesHistory.slice();h.push({row:propertiesData,disk:propertiesDisk});propertiesHistory=h;}
+  else if(!pushHistory)propertiesHistory=[];
+  send({op:'cancel-usage'});
+  propertiesDisk=disk||null;
+  propertiesData=row||{uri:uri,path:disk?disk.mountpoint:'',name:disk?disk.name:(decodeURIComponent(uri.replace(/\/$/,'').split('/').pop())||'/'),directory:!!disk||!row};
+  let isDir=!!disk||!!propertiesData.directory;
+  usageData=isDir?{scanning:true,size:0,files:0,folders:0,skipped:0,top:[]}:null;
+  propertiesId=send({op:'properties',uri:uri});
+  usageId=isDir?send({op:'folder-usage',uri:uri}):'';
+  if(!propertiesDialog.opened)propertiesDialog.open();
+ }
+ function propertiesBack(){
+  if(!propertiesHistory.length)return;
+  let h=propertiesHistory.slice(),prev=h.pop();propertiesHistory=h;
+  openProperties(prev.row,prev.disk,false);
+  propertiesHistory=h;
+ }
  function showPreview(row){preview=row;if(previewVisible)previewId=send({op:'preview',uri:row.uri});}
  function operate(action,sources,destination,name){let id=send({op:'operation',action:action,sources:sources||[],destination:destination||'',name:name||''});let j=Object.assign({},jobs);j[id]={id:id,action:action,finished:false};jobs=j;}
  function ask(action){dialogAction=action;dialogSources=activePane.selected.slice();dialogDestination=activePane.uri;nameField.text=action==='rename'&&dialogSources.length?activePane.rows.find(r=>r.uri===dialogSources[0]).name:action==='compress'?'Archive.zip':action==='extract'?'Extracted':'';dialog.open();if(action!=='trash')nameField.forceActiveFocus();}
@@ -52,17 +102,95 @@ Rectangle {
   dialog.close();
  }
  function offerTransfer(sources,destination){dialogAction='transfer';dialogSources=sources;dialogDestination=destination;moveChoice.checked=false;dialog.open();}
+ function normUri(u){return (u||'').replace(/\/+$/,'');}
+ function parentOfUri(u){let s=normUri(u),i=s.lastIndexOf('/');return i>7?s.slice(0,i):(s.startsWith('file://')?'file:///':'');}
+ function extractDropUris(drop){
+  let uris=[];
+  if(drop&&drop.hasUrls&&drop.urls&&drop.urls.length){
+   for(let i=0;i<drop.urls.length;i++)uris.push(drop.urls[i].toString());
+  } else if(drop&&drop.formats&&drop.formats.indexOf('text/uri-list')>=0){
+   let raw=drop.getDataAsString('text/uri-list')||'';
+   for(let line of raw.split(/\r?\n/)){let s=line.trim();if(s&&!s.startsWith('#'))uris.push(s);}
+  }
+  if(!uris.length&&draggingUris.length)uris=draggingUris.slice();
+  return uris;
+ }
+ function moveDropped(sources,destination){
+  if(!sources||!sources.length||!destination)return false;
+  if(destination==='trash:///'){operate('trash',sources,'');return true;}
+  let dest=normUri(destination);
+  let filtered=sources.filter(u=>{let s=normUri(u);return s&&s!==dest&&parentOfUri(s)!==dest;});
+  if(!filtered.length)return false;
+  operate('move',filtered,destination);
+  return true;
+ }
  function copy(cut){if(activePane.selected.length)send({op:'clipboard',sources:activePane.selected,cut:cut});}
- function paste(){let id=send({op:'paste'}),t=Object.assign({},pasteTargets);t[id]=activePane.uri;pasteTargets=t;}
+ function paste(targetUri){let id=send({op:'paste'}),t=Object.assign({},pasteTargets);t[id]=targetUri||activePane.uri;pasteTargets=t;}
  function bookmark(row){let uri=row?row.uri:activePane.uri,a=bookmarks.slice(),i=a.findIndex(b=>b.uri===uri);if(i>=0)a.splice(i,1);else a.push({uri:uri,name:row?row.name:decodeURIComponent(uri.replace(/\/$/,'').split('/').pop())||'/'});bookmarks=a;save();}
- function showMenu(point,row){contextRow=row||selectedRow();menu.x=Math.min(point.x,root.width-menu.width-8);menu.y=Math.min(point.y,root.height-menu.implicitHeight-8);menu.open();}
+ function openContextMenu(point){menu.x=Math.max(8,Math.min(point.x,root.width-menu.width-8));menu.y=Math.max(8,point.y);menu.open();}
+ function showMenu(point,row){contextRow=row||selectedRow();openContextMenu(point);}
+ function showBlankMenu(point){contextRow=null;openContextMenu(point);}
+ function extensionOf(name){if(!name)return '';if(name.startsWith('.')&&name.indexOf('.',1)<0)return '';let i=name.lastIndexOf('.');return i>0?name.slice(i).toLowerCase():'';}
+ function globToRegex(pat){return new RegExp('^'+pat.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$','i');}
+ function matchesPickerFilter(row){
+  if(!row||row.directory||!activeFilter)return true;
+  let globs=activeFilter.globs||[],mimes=activeFilter.mimes||[];
+  if(!globs.length&&!mimes.length)return true;
+  for(let g of globs){if(g==='*'||g==='*.*'||globToRegex(g).test(row.name||''))return true;}
+  for(let m of mimes){if(m==='*/*'||m===row.mime||(m.endsWith('/*')&&(row.mime||'').startsWith(m.slice(0,-1))))return true;}
+  return false;
+ }
+ function setSaveName(name){if(pickerMode==='save'&&name)saveNameField.text=name;}
+ function childUri(baseUri,name){let clean=(baseUri||'').replace(/\/+$/,'');return clean+'/'+encodeURIComponent(name);}
+ function finishPicker(ok,uris,expandFolders){
+  if(pickerFinished)return;
+  pickerFinished=true;
+  send({op:'picker-finish',ok:ok,uris:uris||[],expandFolders:!!expandFolders,resultFile:(pickerConfig&&pickerConfig.resultFile)||''});
+  pickerSubmitted();
+ }
+ function cancelPicker(){finishPicker(false,[]);}
+ function confirmPicker(explicitUris,skipOverwrite){
+  if(!isPicker)return;
+  if(pickerMode==='save'){
+   let name=(saveNameField.text||'').trim();
+   if(!name||name.indexOf('/')>=0){notice='Enter a valid file name.';return;}
+   let target=childUri(activePane.uri,name);
+   let exists=!skipOverwrite&&activePane.rows.some(r=>!r.directory&&r.name===name);
+   if(exists){overwriteTargetUri=target;overwriteTargetName=name;overwriteDialog.open();return;}
+   finishPicker(true,[target]);
+  } else if(pickerMode==='directory'){
+   let sel=activePane.rows.filter(r=>r.directory&&activePane.selectedUris.has(r.uri));
+   if(sel.length>1 && pickerConfig && pickerConfig.multiple){
+    finishPicker(true,sel.map(r=>normUri(r.uri)||r.uri));
+   } else if(sel.length>=1){
+    finishPicker(true,[normUri(sel[0].uri)||sel[0].uri]);
+   } else {
+    finishPicker(true,[normUri(activePane.uri)||activePane.uri]);
+   }
+  } else if(pickerMode==='save-files'){
+   let names=(pickerConfig&&pickerConfig.files)||[];
+   let out=names.length?names.map(n=>childUri(activePane.uri,n)):[activePane.uri];
+   finishPicker(true,out);
+  } else if(pickerMode==='open-multiple'){
+   let chosen=explicitUris&&explicitUris.length?explicitUris:activePane.rows.filter(r=>activePane.selectedUris.has(r.uri)).map(r=>r.uri);
+   if(!chosen.length){notice='Select files or a folder first.';return;}
+   let hasDir=activePane.rows.some(r=>r.directory&&chosen.indexOf(r.uri)>=0);
+   finishPicker(true,chosen,hasDir);
+  } else {
+   let selDirs=activePane.rows.filter(r=>r.directory&&activePane.selectedUris.has(r.uri));
+   let uris=explicitUris&&explicitUris.length?explicitUris:activePane.rows.filter(r=>!r.directory&&activePane.selectedUris.has(r.uri)).map(r=>r.uri);
+   if(!uris.length&&selDirs.length===1){activePane.navigate(selDirs[0].uri);return;}
+   if(!uris.length){notice='Select a file first.';return;}
+   finishPicker(true,[uris[0]]);
+  }
+ }
  function selectedRow(){return activePane.rows.find(r=>r.uri===activePane.selected[0]);}
  function toggleSplit(){split=!split;if(split&&!rightPane.tabs.length)rightPane.newTab(leftPane.uri);if(!split)activePane=leftPane;}
  ColumnLayout {
   anchors.fill:parent;anchors.margins:18;spacing:12
   RowLayout{Layout.fillWidth:true;spacing:12
    IsleIcon{name:'folder';color:Store.accent;Layout.preferredWidth:36;Layout.preferredHeight:36}
-   ColumnLayout{spacing:0;IsleText{text:'Gooba Files';font.pixelSize:23;font.bold:true}IsleText{text:'Your space, in order';color:Store.muted;font.pixelSize:11}}
+   ColumnLayout{spacing:0;IsleText{text:root.isPicker?(root.pickerConfig.title||'Choose file'):'Gooba Files';font.pixelSize:23;font.bold:true}IsleText{text:root.isPicker?'Gooba Files':'Your space, in order';color:Store.muted;font.pixelSize:11}}
    Item{Layout.fillWidth:true}
    IsleButton{iconName:'plus';text:'New folder';showText:width>100;hint:'New folder · Ctrl+Shift+N';onClicked:root.ask('mkdir')}
    IsleButton{subtle:true;iconName:'file';hint:'New empty file';onClicked:root.ask('new-file')}
@@ -88,16 +216,59 @@ Rectangle {
   }
   RowLayout {
    Layout.fillWidth:true;Layout.fillHeight:true;spacing:12
-   Rectangle{Layout.preferredWidth:175;Layout.fillHeight:true;radius:14;color:Qt.alpha(Store.colors.card,.42);border.color:Qt.alpha(Store.colors.border,.55)
+   Rectangle{Layout.preferredWidth:208;Layout.fillHeight:true;radius:14;color:Qt.alpha(Store.colors.card,.42);border.color:Qt.alpha(Store.colors.border,.55)
    ScrollView{id:placesScroll;anchors.fill:parent;anchors.margins:10;clip:true;contentWidth:availableWidth
     ColumnLayout{width:placesScroll.availableWidth;spacing:5
-     IsleText{text:'PLACES';color:Store.muted;font.pixelSize:10;font.bold:true;Layout.bottomMargin:8}
+     IsleText{text:'PLACES';color:Store.muted;font.pixelSize:10;font.bold:true;Layout.bottomMargin:6}
      Repeater{model:root.places
-      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:modelData.uri==='trash:///'?'trash':modelData.uri===root.home?'home':'folder';showText:true;alignLeft:true;subtle:true;selected:root.activePane.uri===modelData.uri;hint:modelData.uri;onClicked:root.activePane.navigate(modelData.uri)}
+      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:modelData.uri==='trash:///'?'trash':modelData.uri===root.home?'home':modelData.uri==='file:///'?'disk':'folder';showText:true;alignLeft:true;subtle:!placeDrop.containsDrag;selected:root.activePane.uri===modelData.uri||placeDrop.containsDrag;hint:modelData.uri;onClicked:root.activePane.navigate(modelData.uri)
+       DropArea{id:placeDrop;anchors.fill:parent;onEntered:drag=>{drag.accepted=drag.hasUrls||root.draggingUris.length>0;};onDropped:drop=>{if(root.moveDropped(root.extractDropUris(drop),modelData.uri))drop.accept(Qt.MoveAction);}}
+      }
      }
-     IsleText{text:'BOOKMARKS';color:Store.muted;font.pixelSize:10;font.bold:true;Layout.topMargin:18;Layout.bottomMargin:8}
+     RowLayout{visible:root.disks.length>0;Layout.fillWidth:true;Layout.topMargin:14;Layout.bottomMargin:4
+      IsleText{text:'DISKS';color:Store.muted;font.pixelSize:10;font.bold:true}
+      Item{Layout.fillWidth:true}
+      IsleButton{subtle:true;iconName:'reboot';iconSize:12;implicitWidth:22;implicitHeight:22;hint:'Refresh disk space';onClicked:root.send({op:'disks'})}
+     }
+     Repeater{model:root.disks
+      Rectangle {
+       required property var modelData
+       readonly property bool isCurrent:root.activePane.uri===modelData.uri
+       Layout.fillWidth:true;implicitHeight:diskCol.implicitHeight+14;radius:12
+       color:isCurrent?Qt.alpha(Store.accent,.18):diskMouse.containsMouse?Qt.alpha(Store.accent,.10):Qt.alpha(Store.colors.background,.35)
+       border.width:diskDrop.containsDrag?2:1;border.color:diskDrop.containsDrag?Store.accent:isCurrent?Qt.alpha(Store.accent,.55):Qt.alpha(Store.colors.border,.45)
+       DropArea{id:diskDrop;anchors.fill:parent;onEntered:drag=>{drag.accepted=drag.hasUrls||root.draggingUris.length>0;};onDropped:drop=>{if(root.moveDropped(root.extractDropUris(drop),modelData.uri))drop.accept(Qt.MoveAction);}}
+       MouseArea {
+        id:diskMouse;anchors.fill:parent;hoverEnabled:true;acceptedButtons:Qt.LeftButton|Qt.RightButton;cursorShape:Qt.PointingHandCursor
+        onClicked:mouse=>{if(mouse.button===Qt.RightButton)root.openProperties(null,modelData);else root.activePane.navigate(modelData.uri);}
+       }
+       IsleToolTip{visible:diskMouse.containsMouse;text:modelData.name+' ('+modelData.mountpoint+')\n'+root.bytes(modelData.used)+' / '+root.bytes(modelData.total)+' ('+modelData.percent+'%)\nClick to open · Right-click or info for space breakdown'}
+       ColumnLayout {
+        id:diskCol;spacing:5
+        anchors{left:parent.left;right:parent.right;top:parent.top;margins:7}
+        RowLayout {
+         Layout.fillWidth:true;spacing:6
+         IsleIcon{Layout.preferredWidth:15;Layout.preferredHeight:15;name:'disk';color:Store.accent}
+         IsleText{Layout.fillWidth:true;text:modelData.name;font.pixelSize:11;font.bold:true;elide:Text.ElideRight}
+         IsleButton{subtle:true;iconName:'info';iconSize:12;implicitWidth:22;implicitHeight:22;hint:'Disk properties & largest folders';onClicked:root.openProperties(null,modelData)}
+        }
+        Rectangle {
+         Layout.fillWidth:true;height:4;radius:2;color:Qt.alpha(Store.colors.border,.45);clip:true
+         Rectangle{height:parent.height;radius:2;width:Math.max(3,parent.width*Math.min(1,(modelData.percent||0)/100));color:Store.accent}
+        }
+        RowLayout {
+         Layout.fillWidth:true
+         IsleText{text:root.bytes(modelData.free)+' free';color:Store.muted;font.pixelSize:10;elide:Text.ElideRight;Layout.fillWidth:true}
+         IsleText{text:Math.round(modelData.percent||0)+'%';color:Store.muted;font.pixelSize:10}
+        }
+       }
+      }
+     }
+     IsleText{text:'BOOKMARKS';color:Store.muted;font.pixelSize:10;font.bold:true;Layout.topMargin:14;Layout.bottomMargin:6}
      Repeater{model:root.bookmarks
-      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:'star';showText:true;alignLeft:true;subtle:true;hint:modelData.uri;onClicked:root.activePane.navigate(modelData.uri)}
+      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:'star';showText:true;alignLeft:true;subtle:!bmDrop.containsDrag;selected:bmDrop.containsDrag;hint:modelData.uri;onClicked:root.activePane.navigate(modelData.uri)
+       DropArea{id:bmDrop;anchors.fill:parent;onEntered:drag=>{drag.accepted=drag.hasUrls||root.draggingUris.length>0;};onDropped:drop=>{if(root.moveDropped(root.extractDropUris(drop),modelData.uri))drop.accept(Qt.MoveAction);}}
+      }
      }
      IsleText{visible:!root.bookmarks.length;Layout.fillWidth:true;text:'Right-click a folder and choose Add to Places.';color:Store.muted;wrapMode:Text.WordWrap;font.pixelSize:11}
     }
@@ -131,14 +302,54 @@ Rectangle {
    IsleText{Layout.fillWidth:true;text:root.notice;wrapMode:Text.WordWrap;color:Store.accent;font.pixelSize:12;maximumLineCount:4;elide:Text.ElideRight}
    IsleButton{subtle:true;iconName:'close';hint:'Dismiss message';onClicked:root.notice=''}
   }
+  Rectangle {
+   visible:root.isPicker;Layout.fillWidth:true;implicitHeight:pickerRow.implicitHeight+20;radius:14
+   color:Qt.alpha(Store.colors.card,.62);border.width:1;border.color:Qt.alpha(Store.accent,.55)
+   RowLayout {
+    id:pickerRow;anchors{left:parent.left;right:parent.right;verticalCenter:parent.verticalCenter;leftMargin:14;rightMargin:14}
+    spacing:10
+    IsleText{visible:root.pickerMode==='save';text:'File name';color:Store.muted;font.pixelSize:12}
+    Field{id:saveNameField;visible:root.pickerMode==='save';Layout.fillWidth:true;text:(root.pickerConfig&&root.pickerConfig.currentName)||'';placeholderText:'File name…';onAccepted:root.confirmPicker()}
+    IsleText{visible:root.pickerMode!=='save';Layout.fillWidth:true;elide:Text.ElideMiddle;color:Store.muted;font.pixelSize:12;text:{
+     if(root.pickerMode==='directory'){
+      let dirs=root.activePane.rows.filter(r=>r.directory&&root.activePane.selectedUris.has(r.uri));
+      if(dirs.length>1 && root.pickerConfig && root.pickerConfig.multiple)return dirs.length+' folders selected';
+      if(dirs.length>=1)return 'Selected folder: '+dirs[0].name;
+      return 'Current folder: '+(root.activePane.displayPath||root.activePane.uri);
+     }
+     if(root.pickerMode==='save-files')return 'Folder: '+(root.activePane.displayPath||root.activePane.uri);
+     let items=root.activePane.rows.filter(r=>root.activePane.selectedUris.has(r.uri));
+     if(root.pickerMode==='open-multiple'){
+      let dirs=items.filter(r=>r.directory);
+      if(items.length===0)return 'Select files or a folder';
+      if(items.length===1&&dirs.length===1)return 'Folder: '+dirs[0].name+' (all files inside)';
+      return items.length===1?items[0].name:items.length+' items selected'+(dirs.length?' (includes folder)':'');
+     }
+     let files=items.filter(r=>!r.directory);
+     return files.length===0?'Select a file':files[0].name;
+    }}
+    IsleCombo{visible:root.pickerFilters.length>0;implicitWidth:190;model:root.pickerFilters.map(f=>f.label);currentIndex:root.activeFilterIndex;onActivated:root.activeFilterIndex=currentIndex}
+    IsleButton{text:'Cancel';showText:true;subtle:true;onClicked:root.cancelPicker()}
+    IsleButton{text:(root.pickerConfig&&root.pickerConfig.acceptLabel)||'Open';showText:true;selected:true
+     enabled:root.pickerMode==='save'?saveNameField.text.trim().length>0:(root.pickerMode==='directory'||root.pickerMode==='save-files'||(root.pickerMode==='open-multiple'?root.activePane.selected.length>0:root.activePane.selected.length>0))
+     onClicked:root.confirmPicker()
+    }
+   }
+  }
  }
  Popup {
-  id:menu;width:210;padding:8
+  id:menu;width:215;padding:8
+  onAboutToShow:y=Math.max(8,Math.min(y,root.height-implicitHeight-8))
   background:Rectangle{radius:12;color:Store.colors.background;border.color:Store.colors.border}
   contentItem:ColumnLayout{spacing:4
-   Repeater{model:[['Open','folder'],['Open with…','modules'],['Open in new tab','plus'],['Copy','copy'],['Cut','cut'],['Rename','edit'],['Move to Trash','trash'],['Restore from Trash','reboot'],['Add to Places','star']]
-    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:index===8&&root.contextRow&&root.bookmarks.some(b=>b.uri===root.contextRow.uri)?"Remove from Places":modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:(index!==7||root.activePane.uri.startsWith('trash:'))&&(index!==8||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')));enabled:!!root.contextRow&&(index!==1||!root.contextRow.directory)
-     onClicked:{menu.close();let row=root.contextRow;if(index===0)root.activePane.open(row);else if(index===1){root.openUri=row.uri;root.send({op:'open-with-list',uri:row.uri});}else if(index===2){if(row.directory)root.activePane.newTab(row.uri);}else if(index===3)root.copy(false);else if(index===4)root.copy(true);else if(index===5)root.ask('rename');else if(index===6)root.ask('trash');else if(index===7)root.operate('restore',root.activePane.selected);else root.bookmark(row);}
+   Repeater{model:root.contextRow?[['Open','folder'],['Open with…','modules'],['Open in new tab','plus'],['Copy','copy'],['Cut','cut'],['Paste into folder','paste'],['Rename','edit'],['Move to Trash','trash'],['Restore from Trash','reboot'],['Add to Places','star'],['Properties','info']]:[]
+    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:index===9&&root.contextRow&&root.bookmarks.some(b=>b.uri===root.contextRow.uri)?"Remove from Places":modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:(index!==5||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')))&&(index!==8||root.activePane.uri.startsWith('trash:'))&&(index!==9||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')));enabled:!!root.contextRow&&(index!==1||!root.contextRow.directory)&&(index!==2||root.contextRow.directory)
+     onClicked:{menu.close();let row=root.contextRow;if(index===0)root.activePane.open(row);else if(index===1){root.openUri=row.uri;root.openExt=root.extensionOf(row.name);root.send({op:'open-with-list',uri:row.uri});}else if(index===2){if(row.directory)root.activePane.newTab(row.uri);}else if(index===3)root.copy(false);else if(index===4)root.copy(true);else if(index===5)root.paste(row.uri);else if(index===6)root.ask('rename');else if(index===7)root.ask('trash');else if(index===8)root.operate('restore',root.activePane.selected);else if(index===9)root.bookmark(row);else root.openProperties(row,null);}
+    }
+   }
+   Repeater{model:root.contextRow?[]:[['Paste','paste'],['New folder','plus'],['New file','file'],['Open terminal here','terminal'],['Refresh','reboot'],['Select all','modules'],['Add to Places','star'],['Properties','info']]
+    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:index===6&&root.bookmarks.some(b=>b.uri===root.activePane.uri)?"Remove from Places":modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:index!==6||!root.activePane.uri.startsWith('trash:')
+     onClicked:{menu.close();if(index===0)root.paste();else if(index===1)root.ask('mkdir');else if(index===2)root.ask('new-file');else if(index===3)root.send({op:'terminal',uri:root.activePane.uri});else if(index===4)root.activePane.load(true);else if(index===5)root.activePane.selectAll();else if(index===6)root.bookmark();else root.openProperties(null,null);}
     }
    }
   }
@@ -157,18 +368,49 @@ Rectangle {
    }
   }
  }
- Popup{id:openWith;anchors.centerIn:parent;width:380;padding:18;modal:true;focus:true
+ Popup{id:openWith;anchors.centerIn:parent;width:390;padding:18;modal:true;focus:true
+  onAboutToShow:rememberExt.checked=false
   background:Rectangle{radius:16;color:Store.colors.background;border.color:Store.colors.border}
   contentItem:ColumnLayout{spacing:10
-   IsleText{text:'Open with';font.pixelSize:21;font.bold:true}
+   IsleText{text:'Open with';font.pixelSize:20;font.bold:true}
    IsleText{visible:!root.openApps.length;text:'No associated applications found.';color:Store.muted}
-   IsleText{Layout.fillWidth:true;text:"Your selection will be remembered for this file type in Gooba Files.";wrapMode:Text.WordWrap;color:Store.muted;font.pixelSize:11}
-  Repeater{model:root.openApps
-    IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;showText:true;onClicked:{root.send({op:'open-with',uri:root.openUri,app:modelData.id});openWith.close();}}
+   CheckBox{id:rememberExt;visible:root.openApps.length>0;checked:false;text:root.openExt?('Use this for '+root.openExt+' files'):'Use this for this file type';palette.windowText:Store.ink;palette.buttonText:Store.ink;palette.highlight:Store.accent}
+   ScrollView{id:appsScroll;visible:root.openApps.length>0;Layout.fillWidth:true;Layout.preferredHeight:Math.min(300,appsCol.implicitHeight);clip:true;contentWidth:availableWidth
+    ColumnLayout{id:appsCol;width:appsScroll.availableWidth;spacing:6
+     Repeater{model:root.openApps
+      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;showText:true;alignLeft:true;onClicked:{root.send({op:'open-with',uri:root.openUri,app:modelData.id,remember:rememberExt.checked});openWith.close();}}
+     }
+    }
    }
-   IsleButton{text:'Cancel';showText:true;onClicked:openWith.close()}
+   IsleButton{text:'Cancel';showText:true;subtle:true;Layout.alignment:Qt.AlignRight;onClicked:openWith.close()}
   }
  }
+ Popup{id:overwriteDialog;anchors.centerIn:parent;width:Math.min(420,root.width-40);padding:20;modal:true;focus:true
+  background:Rectangle{radius:18;color:Store.colors.background;border.color:Store.accent}
+  contentItem:ColumnLayout{spacing:14
+   IsleText{text:'Replace existing file?';font.pixelSize:19;font.bold:true}
+   IsleText{Layout.fillWidth:true;wrapMode:Text.WordWrap;color:Store.muted;text:'"'+root.overwriteTargetName+'" already exists in this folder.'}
+   RowLayout{Layout.alignment:Qt.AlignRight
+    IsleButton{text:'Cancel';showText:true;subtle:true;onClicked:overwriteDialog.close()}
+    IsleButton{text:'Replace';showText:true;selected:true;onClicked:{overwriteDialog.close();root.finishPicker(true,[root.overwriteTargetUri]);}}
+   }
+  }
+ }
+ PropertiesDialog {
+  id:propertiesDialog;manager:root;info:root.propertiesData;diskInfo:root.propertiesDisk;usage:root.usageData;canGoBack:root.propertiesHistory.length>0
+  onGoBack:root.propertiesBack()
+  onOpenFolder:uri=>root.activePane.navigate(uri)
+  onDrillDown:row=>root.openProperties(row,null,true)
+  onStopScan:root.send({op:'cancel-usage'})
+  onRescan:uri=>{root.usageData={scanning:true,size:0,files:0,folders:0,skipped:0,top:[]};root.usageId=root.send({op:'folder-usage',uri:uri});}
+  onCancelled:root.send({op:'cancel-usage'})
+ }
+ Shortcut{sequence:'Escape';enabled:root.isPicker&&!menu.opened&&!dialog.opened&&!openWith.opened&&!propertiesDialog.opened&&!overwriteDialog.opened;onActivated:root.cancelPicker()}
+ Shortcut{sequence:'Alt+Tab';onActivated:root.activePane.cycleTab(1)}
+ Shortcut{sequence:'Alt+Backtab';onActivated:root.activePane.cycleTab(-1)}
+ Shortcut{sequence:'Ctrl+Tab';onActivated:root.activePane.cycleTab(1)}
+ Shortcut{sequence:'Ctrl+Backtab';onActivated:root.activePane.cycleTab(-1)}
+ Shortcut{sequence:'Alt+Return';onActivated:root.openProperties(root.selectedRow(),null)}
  Shortcut{sequence:'Ctrl+T';onActivated:root.activePane.newTab(root.activePane.uri)}
  Shortcut{sequence:'Ctrl+W';onActivated:root.activePane.closeTab(root.activePane.tabIndex)}
  Shortcut{sequence:'Ctrl+L';onActivated:root.activePane.focusLocation()}

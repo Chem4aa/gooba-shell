@@ -16,7 +16,7 @@ def build(tag,output):
   for name in ('backend','bin','ui','files','assets','wallpapers','config','greeter','tools','tests'):
    source=ROOT/name
    if source.is_dir():shutil.copytree(source,stage/name,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-  for name in ('shell.qml','files.qml','capture.qml','install.py','install.sh','dependencies.sh','LICENSE','README.md','CHANGELOG.md'):
+  for name in ('shell.qml','files.qml','media.qml','capture.qml','install.py','install.sh','dependencies.sh','LICENSE','README.md','CHANGELOG.md'):
    if (ROOT/name).is_file():shutil.copy2(ROOT/name,stage/name)
   shutil.copytree(ROOT/'docs',stage/'docs',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
   (stage/'VERSION').write_text(tag.removeprefix('v')+'\n')

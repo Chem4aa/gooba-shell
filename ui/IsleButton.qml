@@ -33,10 +33,22 @@ Button {
         }
     }
     background: Rectangle {
-        radius: 10
-        color: control.selected ? Store.accent : control.down ? Qt.alpha(Store.accent,.3) : control.hovered ? Qt.alpha(Store.accent,.17) : control.subtle ? "transparent" : Store.colors.card
+        radius: Store.slimeTheme ? Math.min(height / 2, 14) : 10
+        color: control.selected ? Store.accent : control.down ? Qt.alpha(Store.accent,.3) : control.hovered ? Qt.alpha(Store.accent,.17) : control.subtle ? "transparent" : Qt.alpha(Store.colors.card, Store.slimeTheme ? 0.76 : 1)
         border.width: control.activeFocus ? 2 : 1
-        border.color: control.activeFocus ? Store.accent : Qt.alpha(Store.colors.border,control.subtle?0:.7)
+        border.color: control.activeFocus ? Store.accent : (Store.slimeTheme && (control.selected || control.hovered)) ? Qt.alpha(Store.accent, control.selected ? 0.85 : 0.55) : Qt.alpha(Store.slimeTheme ? Store.accent : Store.colors.border, control.subtle ? 0 : (Store.slimeTheme ? 0.30 : 0.7))
+        Behavior on color { ColorAnimation { duration: Store.motion ? 100 : 0 } }
+        // Luminous outer halo on selected/hovered Slime buttons
+        Rectangle {
+            visible: Store.slimeTheme && (control.selected || control.hovered)
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: parent.radius + 3
+            color: "transparent"
+            border.width: 3
+            border.color: Qt.alpha(Store.accent, control.selected ? 0.28 : 0.14)
+            z: -1
+        }
     }
     IsleToolTip { visible:control.hovered && control.hint!=="";text:control.hint }
     Accessible.name: hint || text

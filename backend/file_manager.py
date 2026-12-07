@@ -9,6 +9,62 @@ from gi.repository import Gio, GLib
 from core import atomic_json
 BASE=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell'
 ATTR='standard::*,time::modified,unix::mode,access::*,trash::orig-path'
+PROP_ATTR='standard::*,time::modified,time::created,time::access,unix::mode,unix::uid,unix::gid,owner::user,owner::group,access::*,trash::orig-path'
+VIRTUAL_FS={'proc','sysfs','devtmpfs','tmpfs','devpts','cgroup','cgroup2','pstore','efivarfs','bpf','tracefs','debugfs','securityfs','configfs','fusectl','hugetlbfs','mqueue','ramfs','autofs','overlay','squashfs','nsfs','rpc_pipefs','binfmt_misc','fuse.portal','fuse.gvfsd-fuse','fuse.xdg-document-portal'}
+
+def _unescape_mount(value):
+    return value.replace('\\040',' ').replace('\\011','\t').replace('\\012','\n').replace('\\134','\\')
+
+def _block_parent(device):
+    name=Path(device).name
+    if name.startswith(('nvme','mmcblk')) and 'p' in name:
+        return name.rsplit('p',1)[0]
+    return name.rstrip('0123456789') or name
+
+def _same_disk_devs(path,mounts_path=Path('/proc/mounts')):
+    root_dev=os.lstat(path).st_dev
+    devs={root_dev}
+    try:
+        real=os.path.realpath(path)
+        entries=[]
+        for line in Path(mounts_path).read_text().splitlines():
+            parts=line.split()
+            if len(parts)<3:continue
+            dev,mp,fs=_unescape_mount(parts[0]),_unescape_mount(parts[1]),parts[2]
+            if fs in VIRTUAL_FS or not dev.startswith('/dev/'):continue
+            entries.append((dev,mp))
+        best_dev='';best_len=-1
+        for dev,mp in entries:
+            if real==mp or (mp=='/' and real.startswith('/')) or real.startswith(mp.rstrip('/')+'/'):
+                if len(mp)>best_len:best_len=len(mp);best_dev=dev
+        if best_dev:
+            for dev,mp in entries:
+                if dev==best_dev:
+                    try:devs.add(os.lstat(mp).st_dev)
+                    except OSError:pass
+    except OSError:pass
+    return devs
+def _device_label(device,mountpoint,sys_block=Path('/sys/block')):
+    by_label=Path('/dev/disk/by-label')
+    if device.startswith('/dev/') and by_label.is_dir():
+        try:
+            target=os.path.realpath(device)
+            for entry in by_label.iterdir():
+                if os.path.realpath(entry)==target:
+                    return entry.name.replace('\\x20',' ')
+        except OSError:pass
+    if mountpoint=='/':
+        try:
+            model=(sys_block/_block_parent(device)/'device/model').read_text().strip()
+            if model:return model
+        except OSError:pass
+        return 'System (/)'
+    return Path(mountpoint).name or mountpoint
+
+def file_extension(target):
+    name=target.get_basename() or ''
+    if not name or (name.startswith('.') and name.count('.')==1):return ''
+    return Path(name).suffix.lower()
 
 def file(value):
     if not isinstance(value,str) or not value or '\0' in value:raise ValueError('Enter a valid location')
@@ -35,22 +91,42 @@ class Files:
             return value
     def save(self,msg):
         return self.update_preferences(lambda value:value.update({key:msg[key] for key in ('bookmarks','view','hidden','sort','descending') if key in msg}))
-    def open_file(self,uri,application=None):
+    def open_file(self,uri,application=None,remember=True):
         target=file(uri)
         content=target.query_info('standard::content-type,standard::type',Gio.FileQueryInfoFlags.NONE,None)
         mime=content.get_content_type() or 'application/octet-stream'
-        remember=application is not None
-        chosen=application or self.preferences().get('fileApps',{}).get(mime)
+        ext=file_extension(target) if content.get_file_type()!=Gio.FileType.DIRECTORY else ''
+        should_remember=application is not None and bool(remember)
+        prefs=self.preferences()
+        chosen=application or (prefs.get('fileExtensions',{}).get(ext) if ext else None) or prefs.get('fileApps',{}).get(mime)
+        def persist_choice(app_id):
+            def apply(value):
+                if ext:value.setdefault('fileExtensions',{})[ext]=app_id
+                value.setdefault('fileApps',{})[mime]=app_id
+            self.update_preferences(apply)
+        def forget_stale():
+            def apply(value):
+                if ext and value.get('fileExtensions',{}).get(ext)==chosen:value['fileExtensions'].pop(ext,None)
+                if value.get('fileApps',{}).get(mime)==chosen:value['fileApps'].pop(mime,None)
+            self.update_preferences(apply)
+        if chosen=='gooba-media.desktop':
+            from media_library import item
+            item(target.get_uri())
+            subprocess.Popen([str(Path(__file__).resolve().parents[1]/'bin/gooba-media'),target.get_uri()],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+            if should_remember:
+                persist_choice(chosen)
+                self.emit({'notice':'Remembered Gooba Media for '+(ext+' files' if ext else mime+' files')+' in Gooba Files.'})
+            return
         app=Gio.DesktopAppInfo.new(chosen) if chosen else None
         if chosen and not app:
-            if remember:raise ValueError('Application unavailable')
-            self.update_preferences(lambda value:value.get('fileApps',{}).pop(mime,None))
+            if application is not None:raise ValueError('Application unavailable')
+            forget_stale()
             self.emit({'notice':'The remembered app is no longer installed; using the system default.'})
         if app:
             if not app.launch([target],None):raise ValueError('The application could not open this file')
-            if remember and content.get_file_type()!=Gio.FileType.DIRECTORY:
-                self.update_preferences(lambda value:value.setdefault('fileApps',{}).__setitem__(mime,chosen))
-                self.emit({'notice':'Remembered '+app.get_display_name()+' for '+mime+' files in Gooba Files.'})
+            if should_remember and content.get_file_type()!=Gio.FileType.DIRECTORY:
+                persist_choice(chosen)
+                self.emit({'notice':'Remembered '+app.get_display_name()+' for '+(ext+' files' if ext else mime+' files')+' in Gooba Files.'})
         elif not Gio.AppInfo.launch_default_for_uri(target.get_uri(),None):
             raise ValueError('No application could open this file; choose Open with…')
     def places(self):
@@ -63,6 +139,157 @@ class Files:
         monitor=Gio.VolumeMonitor.get()
         for mount in monitor.get_mounts():places.append({'name':mount.get_name(),'uri':mount.get_root().get_uri(),'icon':'drive-removable-media','mounted':True})
         return places
+    def disks(self,mounts_path=Path('/proc/mounts'),sys_block=Path('/sys/block')):
+        by_device={};rows=[]
+        try:lines=Path(mounts_path).read_text().splitlines()
+        except OSError:lines=[]
+        for line in lines:
+            parts=line.split()
+            if len(parts)<3:continue
+            device,mountpoint,fstype=_unescape_mount(parts[0]),_unescape_mount(parts[1]),parts[2]
+            if fstype in VIRTUAL_FS or 'AppImage' in fstype or 'AppImage' in device:continue
+            if mountpoint.startswith(('/proc','/sys','/dev','/boot','/snap','/tmp/.mount_','/run/credentials')):continue
+            if not device.startswith('/dev/') and not fstype.startswith(('nfs','cifs','smb','sshfs','fuse.sshfs','fuse.rclone')):continue
+            prev=by_device.get(device)
+            if prev is not None:
+                if prev[0]=='/' or (mountpoint!='/' and len(mountpoint)>=len(prev[0])):continue
+            by_device[device]=(mountpoint,fstype)
+        seen_mounts=set()
+        for device,(mountpoint,fstype) in by_device.items():
+            try:st=os.statvfs(mountpoint)
+            except OSError:continue
+            total=st.f_blocks*st.f_frsize
+            if total<=0:continue
+            free=st.f_bavail*st.f_frsize
+            used=max(0,total-free)
+            removable=False
+            if device.startswith('/dev/'):
+                try:removable=(Path(sys_block)/_block_parent(device)/'removable').read_text().strip()=='1'
+                except OSError:pass
+            seen_mounts.add(mountpoint)
+            rows.append({'name':_device_label(device,mountpoint,Path(sys_block)),'device':device,'mountpoint':mountpoint,'uri':Path(mountpoint).as_uri(),'fstype':fstype,'total':total,'used':used,'free':free,'percent':round(used/total*100,1),'removable':removable,'mounted':True})
+        try:
+            for mount in Gio.VolumeMonitor.get().get_mounts():
+                root=mount.get_root();path=root.get_path() or ''
+                if path and path in seen_mounts:continue
+                total=free=0
+                try:
+                    fi=root.query_filesystem_info('filesystem::size,filesystem::free',None)
+                    total=fi.get_attribute_uint64('filesystem::size');free=fi.get_attribute_uint64('filesystem::free')
+                except GLib.Error:pass
+                if total<=0:continue
+                used=max(0,total-free)
+                rows.append({'name':mount.get_name(),'device':'','mountpoint':path or root.get_uri(),'uri':root.get_uri(),'fstype':'mount','total':total,'used':used,'free':free,'percent':round(used/total*100,1),'removable':True,'mounted':True})
+        except Exception:pass
+        rows.sort(key=lambda r:(r['mountpoint']!='/' ,r['name'].casefold()))
+        return rows
+    def properties(self,uri):
+        f=file(uri);i=f.query_info(PROP_ATTR,Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,None)
+        row=info_row(f,i);path=f.get_path() or ''
+        if row['symlink'] and path:row['directory']=os.path.isdir(path)
+        row['mimeDescription']=Gio.content_type_get_description(row['mime']) or row['mime']
+        row['created']=i.get_attribute_uint64('time::created')
+        row['accessed']=i.get_attribute_uint64('time::access')
+        row['owner']=i.get_attribute_string('owner::user') or str(i.get_attribute_uint32('unix::uid'))
+        row['group']=i.get_attribute_string('owner::group') or str(i.get_attribute_uint32('unix::gid'))
+        mode=row.get('mode') or 0
+        row['modeText']=stat.filemode(mode) if mode else ''
+        row['modeOctal']=format(mode&0o7777,'04o') if mode else ''
+        row['symlinkTarget']=i.get_symlink_target() or '' if row['symlink'] else ''
+        row['readable']=bool(i.get_attribute_boolean('access::can-read'))
+        row['writable']=bool(i.get_attribute_boolean('access::can-write'))
+        row['executable']=bool(i.get_attribute_boolean('access::can-execute'))
+        vol=None
+        if path:
+            try:
+                st=os.statvfs(path);total=st.f_blocks*st.f_frsize
+                if total>0:
+                    free=st.f_bavail*st.f_frsize;used=max(0,total-free)
+                    vol={'total':total,'used':used,'free':free,'percent':round(used/total*100,1)}
+            except OSError:pass
+        if vol is None:
+            try:
+                fi=f.query_filesystem_info('filesystem::size,filesystem::free',None)
+                total=fi.get_attribute_uint64('filesystem::size');free=fi.get_attribute_uint64('filesystem::free')
+                if total>0:
+                    used=max(0,total-free)
+                    vol={'total':total,'used':used,'free':free,'percent':round(used/total*100,1)}
+            except GLib.Error:pass
+        row['volume']=vol
+        return row
+    def folder_usage(self,uri,cancel=None,report=None,limit=12):
+        f=file(uri);path=f.get_path()
+        if not path or not os.path.isdir(path):raise ValueError('Space analysis requires a local folder')
+        allowed_devs=_same_disk_devs(path)
+        total_size=0;file_count=0;folder_count=0;skipped=0;seen_inodes=set()
+        direct={};stack=[];last_emit=time.monotonic()
+        def build(scanning):
+            top=sorted(direct.values(),key=lambda r:r['size'],reverse=True)[:limit]
+            base=total_size or 1
+            items=[dict(r,share=round(r['size']/base*100,1)) for r in top]
+            return {'uri':f.get_uri(),'path':path,'size':total_size,'files':file_count,'folders':folder_count,'skipped':skipped,'top':items,'scanning':scanning,'cancelled':bool(cancel and cancel.is_set())}
+        try:
+            with os.scandir(path) as it:
+                for entry in it:
+                    if cancel and cancel.is_set():
+                        result=build(False)
+                        if report:report(result)
+                        return result
+                    try:
+                        st=entry.stat(follow_symlinks=False)
+                        if st.st_dev not in allowed_devs:continue
+                        is_dir=stat.S_ISDIR(st.st_mode)
+                        is_link=stat.S_ISLNK(st.st_mode)
+                        child_key=entry.path
+                        size=0 if (is_dir or is_link) else st.st_size
+                        if not is_dir and not is_link and st.st_nlink>1:
+                            ino=(st.st_dev,st.st_ino)
+                            if ino in seen_inodes:size=0
+                            else:seen_inodes.add(ino)
+                        direct[child_key]={'name':entry.name,'path':entry.path,'uri':Path(entry.path).as_uri(),'directory':is_dir,'size':size}
+                        if is_dir and not is_link:
+                            folder_count+=1;stack.append((entry.path,child_key))
+                        else:
+                            file_count+=1;total_size+=size
+                    except OSError:skipped+=1
+        except OSError:skipped+=1
+        if report:report(build(True))
+        while stack:
+            if cancel and cancel.is_set():
+                result=build(False)
+                if report:report(result)
+                return result
+            current,bucket=stack.pop()
+            try:
+                with os.scandir(current) as it:
+                    for entry in it:
+                        if cancel and cancel.is_set():
+                            result=build(False)
+                            if report:report(result)
+                            return result
+                        try:
+                            st=entry.stat(follow_symlinks=False)
+                            if st.st_dev not in allowed_devs:continue
+                            if stat.S_ISLNK(st.st_mode):
+                                file_count+=1;continue
+                            if stat.S_ISDIR(st.st_mode):
+                                folder_count+=1;stack.append((entry.path,bucket))
+                            else:
+                                file_count+=1
+                                size=st.st_size
+                                if st.st_nlink>1:
+                                    ino=(st.st_dev,st.st_ino)
+                                    if ino in seen_inodes:size=0
+                                    else:seen_inodes.add(ino)
+                                total_size+=size;direct[bucket]['size']+=size
+                        except OSError:skipped+=1
+            except OSError:skipped+=1
+            now=time.monotonic()
+            if report and now-last_emit>=0.2:
+                last_emit=now;report(build(True))
+        result=build(False)
+        if report:report(result)
+        return result
     def list(self,msg):
         location=file(msg['uri']);rows=[];query=msg.get('query','').casefold();hidden=msg.get('hidden',False)
         # Search current directory and descendants without following links. Stop at a
@@ -261,7 +488,7 @@ class Files:
 
 class Bridge:
     def __init__(self):
-        self.output=threading.Lock();self.files=Files(emit=self.emit);self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=4);self.jobs=concurrent.futures.ThreadPoolExecutor(max_workers=1);self.cancels={}
+        self.output=threading.Lock();self.files=Files(emit=self.emit);self.pool=concurrent.futures.ThreadPoolExecutor(max_workers=4);self.jobs=concurrent.futures.ThreadPoolExecutor(max_workers=1);self.usage_pool=concurrent.futures.ThreadPoolExecutor(max_workers=1);self.cancels={};self.usage_cancel=None
     def emit(self,data):
         with self.output:print(json.dumps(data,ensure_ascii=False),flush=True)
     def handle(self,msg):
@@ -273,7 +500,12 @@ class Bridge:
                 except (OSError,ValueError):pass
                 try:colors=json.loads((BASE/'cache/palette.json').read_text())
                 except (OSError,ValueError):pass
-                self.emit({'init':{'home':Path.home().as_uri(),'places':self.files.places(),'preferences':self.files.preferences(),'config':settings,'palette':colors}})
+                self.emit({'init':{'home':Path.home().as_uri(),'places':self.files.places(),'disks':self.files.disks(),'preferences':self.files.preferences(),'config':settings,'palette':colors}})
+            elif op=='disks':self.emit({'disks':self.files.disks(),'id':ident})
+            elif op=='properties':self.emit({'properties':self.files.properties(msg['uri']),'id':ident})
+            elif op=='folder-usage':
+                token=msg['_cancel']
+                self.files.folder_usage(msg['uri'],token,report=lambda data:self.emit({'usage':data,'id':ident}))
             elif op=='list':self.emit({'listing':self.files.list(msg),'id':ident})
             elif op=='preview':self.emit({'preview':self.files.preview(msg['uri']),'id':ident})
             elif op=='save':self.files.save(msg)
@@ -283,8 +515,41 @@ class Bridge:
                 self.files.open_file(msg['uri'])
             elif op=='open-with-list':
                 f=file(msg['uri']);mime=f.query_info('standard::content-type',Gio.FileQueryInfoFlags.NONE,None).get_content_type();apps=Gio.AppInfo.get_all_for_type(mime or 'application/octet-stream')
-                self.emit({'openWith':[{'id':a.get_id(),'name':a.get_display_name()} for a in apps if a.get_id()],'id':ident})
-            elif op=='open-with':self.files.open_file(msg['uri'],msg['app'])
+                entries=[{'id':a.get_id(),'name':a.get_display_name()} for a in apps if a.get_id() and a.get_id()!='gooba-media.desktop']
+                from media_library import kind
+                if f.get_path() and kind(Path(f.get_path())):entries.insert(0,{'id':'gooba-media.desktop','name':'Gooba Media'})
+                self.emit({'openWith':entries,'id':ident})
+            elif op=='open-with':self.files.open_file(msg['uri'],msg['app'],remember=bool(msg.get('remember',True)))
+            elif op=='picker-finish':
+                target=msg.get('resultFile','')
+                uris=list(msg.get('uris') or [])
+                if msg.get('ok') and msg.get('expandFolders'):
+                    expanded=[];seen=set()
+                    for u in uris:
+                        p=file(u).get_path()
+                        if p and os.path.isdir(p):
+                            stack=[p]
+                            while stack and len(expanded)<10000:
+                                cur=stack.pop()
+                                try:
+                                    entries=sorted(os.scandir(cur),key=lambda e:e.name.casefold())
+                                except OSError:continue
+                                dirs=[]
+                                for e in entries:
+                                    try:
+                                        if e.is_symlink():continue
+                                        if e.is_dir(follow_symlinks=False):dirs.append(e.path)
+                                        elif e.is_file(follow_symlinks=False):
+                                            eu=Path(e.path).as_uri()
+                                            if eu not in seen:seen.add(eu);expanded.append(eu)
+                                            if len(expanded)>=10000:break
+                                    except OSError:continue
+                                stack.extend(reversed(dirs))
+                        else:
+                            if u not in seen:seen.add(u);expanded.append(u)
+                    uris=expanded
+                if target:atomic_json(Path(target),{'ok':bool(msg.get('ok')) and bool(uris),'uris':uris})
+                self.emit({'pickerClosed':True,'id':ident})
             elif op=='terminal':
                 from app_launch import launch_plan
                 from core import Config
@@ -305,10 +570,18 @@ class Bridge:
                 if msg.get('op')=='cancel':
                     token=self.cancels.get(msg.get('id'))
                     if token:token.cancel()
+                elif msg.get('op')=='cancel-usage':
+                    if self.usage_cancel:self.usage_cancel.set()
+                elif msg.get('op')=='folder-usage':
+                    if self.usage_cancel:self.usage_cancel.set()
+                    token=threading.Event();self.usage_cancel=token;msg['_cancel']=token
+                    self.usage_pool.submit(self.handle,msg)
                 elif msg.get('op')=='operation':
                     self.cancels[msg['id']]=Gio.Cancellable();self.jobs.submit(self.handle,msg)
                 else:self.pool.submit(self.handle,msg)
             except Exception as e:self.emit({'error':str(e)})
+        if self.usage_cancel:self.usage_cancel.set()
         for token in list(self.cancels.values()):token.cancel()
+        self.usage_pool.shutdown(wait=True)
         self.jobs.shutdown(wait=True);self.pool.shutdown(wait=True)
 if __name__=='__main__':Bridge().main()

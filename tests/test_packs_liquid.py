@@ -37,12 +37,15 @@ class PackTests(unittest.TestCase):
 class RestartTests(unittest.IsolatedAsyncioTestCase):
  async def test_restart_waits_for_recording_and_pending_preview(self):
   s=service.Service.__new__(service.Service);s.lock=asyncio.Lock();s.reload_settings=Mock();s.stop=asyncio.Event();s.wake=asyncio.Event();s.pending=None
+  s.replay=Mock();s.replay.busy.return_value=False;s.updates=Mock();s.updates.state={'busy':False}
   s.recorder=Mock();s.recorder.status.return_value={'active':True};s.displays=Mock();s.displays.pending.return_value=None
   with patch.object(service,'emit') as emit:
    await s.command({'op':'shell-restart'});self.assertFalse(s.stop.is_set());self.assertIn('restartError',emit.call_args.args[0])
    s.recorder.status.return_value={'active':False};s.displays.pending.return_value={'deadline':5}
    await s.command({'op':'shell-restart'});self.assertFalse(s.stop.is_set())
-   s.displays.pending.return_value=None
+   s.displays.pending.return_value=None;s.replay.busy.return_value=True
+   await s.command({'op':'shell-restart'});self.assertFalse(s.stop.is_set())
+   s.replay.busy.return_value=False
    await s.command({'op':'shell-restart'});self.assertTrue(s.stop.is_set());self.assertEqual(emit.call_args.args[0],{'shellRestart':True})
 
 class LiquidUiTests(unittest.TestCase):

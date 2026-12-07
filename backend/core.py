@@ -21,6 +21,7 @@ DEFAULTS = {
  'version': 1,
  'updates': {'automatic': True},
  'gaming': {'enabled': False},
+ 'replay': {'seconds':'60','profile':'balanced','audio':True},
  'dock': {'enabled':False,'monitor':'','iconSize':40,'padding':10,'spacing':6,'autoHide':False,'hideDelay':650,'margin':12,'showRunning':True,'pins':['browser','fileExplorer','terminal','notepad']},
  'weather': {'location':'','units':'celsius'},
  'workspaces': {'names':'communication,music,sysmon,todo,special'},
@@ -31,7 +32,8 @@ DEFAULTS = {
  'island': {'edge': 'top', 'align': 'center', 'offset': 0, 'margin': 14, 'width': 760,
             'thickness': 48, 'dashboardWidth': 820, 'dashboardHeight': 490, 'monitor': '',
             'spaceMode': 'overlay', 'monitorMode': 'single', 'notch': False, 'autoHide': False, 'hideFullscreen': True},
- 'appearance': {'source': 'wallpaper', 'accent': '#b9a0f7', 'mode': 'dark', 'opacity': .9,
+ 'appearance': {'theme': 'slime', 'source': 'wallpaper', 'accent': '#b9a0f7', 'mode': 'dark', 'opacity': .9,
+                'mainIcon':'isle',
                 'iconTheme':'Adwaita', 'cursorTheme':'', 'cursorSize':24,
                 'radius': 24, 'cardRadius': 16, 'font': 'Inter', 'fontSize': 13,
                 'animationMs': 190, 'windowAnimationSpeed': 3.5, 'reducedMotion': False, 'border': True},
@@ -42,11 +44,14 @@ DEFAULTS = {
                'pauseBattery': False, 'lowBattery': 20, 'hwdec': 'auto-safe', 'fit': 'crop',
                'preset': 'balanced', 'resumeDelay': 1.0},
  'search': {'apps': True, 'windows': True, 'actions': True, 'calculator': True, 'limit': 12},
- 'notifications': {'dnd': False, 'timeout': 6, 'historyLimit': 60, 'monitorMode':'main', 'position': 'top-right', 'monitor': '', 'margin': 20, 'x': 100, 'y': 0, 'sound': True, 'soundVolume': .25},
+ 'notifications': {'dnd': False, 'timeout': 6, 'historyLimit': 60, 'monitorMode':'main', 'position': 'top-right', 'monitor': '', 'margin': 20, 'x': 100, 'y': 0, 'sound': True, 'soundVolume': .25,
+                   'usageAlerts': False, 'cpuThreshold': 90, 'memoryThreshold': 90, 'gpuThreshold': 95, 'diskThreshold': 90, 'alertCooldown': 5},
  'session': {'lockMinutes': 10, 'offMinutes': 15, 'suspendMinutes': 0},
 }
 # Schema doubles as the UI control catalog. Every exposed control has a consumer.
 SCHEMA = [
+ ('Appearance','appearance.theme','Shell theme','choice',['slime','legacy']),
+ ('Appearance','appearance.mainIcon','Main shell icon','text',[]),
  ('Appearance','appearance.iconTheme','Application icon theme','text',[]),
  ('Appearance','appearance.cursorTheme','Cursor theme','text',[]),
  ('Appearance','appearance.cursorSize','Cursor size','number',[16,64,1]),
@@ -149,7 +154,16 @@ SCHEMA = [
  ('Notifications','notifications.dnd','Do not disturb','bool',[]),
  ('Notifications','notifications.timeout','Banner duration (seconds)','number',[2,30,1]),
  ('Notifications','notifications.historyLimit','History limit','number',[10,200,10]),
+ ('Notifications','notifications.usageAlerts','Resource usage alerts','bool',[]),
+ ('Notifications','notifications.cpuThreshold','CPU alert limit (%)','number',[50,100,5]),
+ ('Notifications','notifications.memoryThreshold','RAM alert limit (%)','number',[50,100,5]),
+ ('Notifications','notifications.gpuThreshold','GPU alert limit (%)','number',[50,100,5]),
+ ('Notifications','notifications.diskThreshold','Disk alert limit (%)','number',[50,99,5]),
+ ('Notifications','notifications.alertCooldown','Alert cooldown (minutes)','number',[1,60,1]),
  ('Advanced','updates.automatic','Automatically check for shell updates','bool',[]),
+ ('Game mode','replay.seconds','Replay buffer (seconds)','choice',['15','30','60','120','300']),
+ ('Game mode','replay.profile','Replay quality','choice',['efficient','balanced','smooth']),
+ ('Game mode','replay.audio','Replay system audio','bool',[]),
  ('Session','session.lockMinutes','Lock after minutes (0 = never)','number',[0,120,1]),
  ('Session','session.offMinutes','Display off after minutes (0 = off)','number',[0,180,1]),
  ('Session','session.suspendMinutes','Suspend after minutes (0 = off)','number',[0,240,1]),
@@ -162,6 +176,8 @@ for row in CATALOG:
         row['optionLabels']['none']='None'
     elif row['key']=='keyboard.switchShortcut':
         row['optionLabels']={'alt-shift':'Alt + Shift','ctrl-shift':'Ctrl + Shift','caps-lock':'Caps Lock','none':'No shortcut'}
+    elif row['key']=='appearance.theme':
+        row['optionLabels']={'slime':'Slime','legacy':'Legacy'}
 
 CATALOG=settings_catalog(CATALOG,DEFAULTS)
 
@@ -181,7 +197,8 @@ def validate(cfg):
     for _,key,_,kind,opts in SCHEMA:
         value=get(cfg,key)
         if kind=='bool' and type(value) is not bool: raise ValueError(key)
-        if kind in ('text','color') and (not isinstance(value,str) or len(value)>256): raise ValueError(key)
+        if kind in ('text','color') and (not isinstance(value,str) or len(value)>(512 if key=='appearance.mainIcon' else 256)): raise ValueError(key)
+        if key=='appearance.mainIcon' and (not value.strip() or '\0' in value or '..' in value): raise ValueError('Invalid main icon')
         if kind=='color' and not re.fullmatch(r'#[0-9a-fA-F]{6}',value): raise ValueError('Use #RRGGBB')
         if kind=='choice' and value not in opts: raise ValueError(key)
         if kind=='number' and (type(value) not in (int,float) or not math.isfinite(value) or not opts[0]<=value<=opts[1]): raise ValueError(key)

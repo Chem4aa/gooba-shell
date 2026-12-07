@@ -98,7 +98,7 @@ class Wallpapers:
                 tag=hashlib.sha256(name.encode()).hexdigest()[:12]
                 control=str(self.runtime/('wallpaper-'+tag+'.json'))
                 logpath=self.cache/('wallpaper-'+tag+'.log')
-                if logpath.exists() and logpath.stat().st_size>1048576:logpath.replace(logpath.with_suffix('.previous.log'))
+                if logpath.exists() and logpath.stat().st_size>262144:logpath.replace(logpath.with_suffix('.previous.log'))
                 log=logpath.open('ab')
                 # Seed the control file before launching; subsequent writes are atomic.
                 p={'control':control,'signature':'','hwdec':policy['hwdec'],'request':{},'ready':False,

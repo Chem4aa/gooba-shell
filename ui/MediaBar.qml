@@ -2,7 +2,9 @@ import QtQuick
 Item {
     id:root
     property bool vertical:false
+    property bool active:true
     property string monitorName:""
+    signal mediaHoverChanged(bool hovered)
     implicitWidth:vertical?36:Store.config.bar.showMediaTitle?190:36
     implicitHeight:36
     readonly property string title:Store.state.media.title || "Nothing playing"
@@ -21,7 +23,7 @@ Item {
                         height:3+(Store.config.bar.audioVisualizer?Store.audioLevels[index] || 0:0)*19
                         anchors.verticalCenter:parent.verticalCenter
                         anchors.alignWhenCentered:false
-                        Behavior on height{NumberAnimation{duration:Store.config.appearance.reducedMotion?0:80}}
+                        Behavior on height{enabled:root.active && !Store.config.appearance.reducedMotion;NumberAnimation{duration:80}}
                     }
                 }
             }
@@ -29,7 +31,7 @@ Item {
         Item {
             id:viewport;width:148;height:24;clip:true
             visible:!root.vertical && Store.config.bar.showMediaTitle
-            readonly property bool scroll:visible && label.implicitWidth>width && Store.config.bar.scrollMediaTitle && !Store.config.gaming.enabled && !Store.config.appearance.reducedMotion
+            readonly property bool scroll:root.active && visible && label.implicitWidth>width && Store.config.bar.scrollMediaTitle && !Store.config.gaming.enabled && !Store.config.appearance.reducedMotion
             IsleText {
                 id:label;text:root.title;anchors.verticalCenter:parent.verticalCenter
                 onTextChanged:{marquee.stop();x=0;if(viewport.scroll)marquee.restart()}
@@ -45,6 +47,6 @@ Item {
             }
         }
     }
-    MouseArea{id:mouse;anchors.fill:parent;hoverEnabled:true;onClicked:Store.open("home",root.monitorName)}
-    IsleToolTip{visible:mouse.containsMouse;text:root.title}
+    MouseArea{id:mouse;anchors.fill:parent;hoverEnabled:true;onEntered:root.mediaHoverChanged(true);onExited:root.mediaHoverChanged(false);onClicked:Store.open("home",root.monitorName)}
+    IsleToolTip{visible:mouse.containsMouse && !Store.slimeTheme;text:root.title}
 }

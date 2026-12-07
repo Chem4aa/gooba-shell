@@ -6,6 +6,11 @@
   "gaming": {
     "enabled": false
   },
+  "replay": {
+    "seconds": "60",
+    "profile": "balanced",
+    "audio": true
+  },
   "dock": {
     "enabled": false,
     "monitor": "",

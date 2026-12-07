@@ -4,8 +4,10 @@ import QtQuick.Controls.Basic
 Item {
     id:root
     property bool vertical:false
+    property bool active:true
     property Component trayComponent:null
     property string monitorName:""
+    signal mediaHoverChanged(bool hovered)
     readonly property var displayModules:Store.recording.active?["recording"].concat(Store.config.bar.modules):Store.config.bar.modules
     readonly property real naturalLength:Math.max(36,vertical?modules.implicitHeight:modules.implicitWidth)
     Flickable {
@@ -27,13 +29,14 @@ Item {
                     required property string modelData
                     width:root.vertical?root.width:(item?item.implicitWidth:0)
                     height:root.vertical?(item?item.implicitHeight:0):root.height
-                    sourceComponent:modelData==="media"?mediaModule:modelData==="workspaces"?workspaces:modelData==="tray"?root.trayComponent:button
+                    sourceComponent:modelData==="media"?mediaModule:modelData==="workspaces"?(Store.slimeTheme && !root.vertical ? slimeWorkspaces : workspaces):modelData==="tray"?root.trayComponent:button
                     property string name:modelData
                 }
             }
         }
     }
-    Component { id:mediaModule; MediaBar{vertical:root.vertical;monitorName:root.monitorName} }
+    Component { id:mediaModule; MediaBar{vertical:root.vertical;monitorName:root.monitorName;active:root.active;onMediaHoverChanged:h=>root.mediaHoverChanged(h)} }
+    Component { id:slimeWorkspaces; SlimeWorkspaces{monitorName:root.monitorName} }
     Component {
         id:workspaces
         Grid {
@@ -60,7 +63,8 @@ Item {
             padding:root.vertical?2:7
             implicitWidth:root.vertical?root.width:Math.max(36,Math.min(name==="media"?200:120,contentItem.implicitWidth+18))
             hint:Store.pretty(name)
-            iconName:({recording:"record",launcher:"isle",media:"media",network:"network",volume:"volume",battery:"battery",settings:"settings",session:"session"})[name] || ""
+            iconName:name==="launcher"?Store.brandIconName:(({recording:"record",media:"media",network:"network",volume:"volume",battery:"battery",settings:"settings",session:"session"})[name] || "")
+            iconSource:name==="launcher"?Store.brandIconSource:""
             iconSize:22
             selected:name==="recording"
             showText:name==="recording" || name==="clock" || (!root.vertical && (["battery","volume"].indexOf(name)>=0 || (name==="media" && Store.config.bar.showMediaTitle)))

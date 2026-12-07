@@ -23,13 +23,14 @@ ColumnLayout {
         }
         CheckBox{id:audio;checked:true;text:"Include system audio";enabled:!Store.recording.active;palette.windowText:Store.ink;palette.highlight:Store.accent}
         RowLayout {
-            IsleButton{iconName:Store.recording.active?"stop":"record";text:Store.recording.stopping?"Saving…":Store.recording.active?"Stop and save":"Start recording";showText:true;selected:Store.recording.active;enabled:!Store.recording.stopping && (Store.recording.active || (Store.recording.available && monitor.count>0));onClicked:Store.send(Store.recording.active?{op:"record-stop"}:{op:"record-start",monitor:monitor.currentText,audio:audio.checked})}
+            IsleButton{iconName:Store.recording.active?"stop":"record";text:Store.recording.stopping?"Saving…":Store.recording.active?"Stop and save":"Start recording";showText:true;selected:Store.recording.active;enabled:!Store.replay.active&&!Store.replay.starting&&!Store.recording.stopping && (Store.recording.active || (Store.recording.available && monitor.count>0));onClicked:Store.send(Store.recording.active?{op:"record-stop"}:{op:"record-start",monitor:monitor.currentText,audio:audio.checked})}
             IsleButton{iconName:"camera";text:"Screenshot region";showText:true;onClicked:Store.send({op:"screenshot"})}
         }
         IsleText{text:Store.recording.active?"● Recording · Super+G to return and stop":"Recordings are saved in ~/Videos/Recordings.";color:Store.recording.active?Store.accent:Store.muted;Layout.fillWidth:true;wrapMode:Text.WordWrap}
         IsleText{text:"GPU Screen Recorder is not installed.";visible:!Store.recording.available;color:Store.muted}
         IsleText{text:Store.recording.path;Layout.fillWidth:true;wrapMode:Text.WrapAnywhere;color:Store.muted}
         IsleText{text:Store.message;visible:text!=="";Layout.fillWidth:true;wrapMode:Text.WordWrap;color:Store.accent}
+        ReplayControls{Layout.fillWidth:true;monitor:monitor.currentText}
         Item{Layout.fillHeight:true}
     }
 }

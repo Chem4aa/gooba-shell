@@ -47,6 +47,8 @@ ShellRoot {
             id:wallpaper
             required property var modelData
             screen:modelData
+            readonly property bool fallbackVisible:!Store.state.players[wallpaper.modelData.name] || !Store.state.players[wallpaper.modelData.name].ready
+            visible:fallbackVisible
             anchors {left:true;right:true;top:true;bottom:true}
             exclusionMode:ExclusionMode.Ignore
             color:"transparent"
@@ -57,7 +59,7 @@ ShellRoot {
             Image {
                 anchors.fill:parent
                 source:Store.state.posters[wallpaper.modelData.name]?"file://"+Store.state.posters[wallpaper.modelData.name]:""
-                visible:!Store.state.players[wallpaper.modelData.name] || !Store.state.players[wallpaper.modelData.name].ready
+                visible:wallpaper.fallbackVisible
                 fillMode:Store.config.wallpaper.fit==="fit"?Image.PreserveAspectFit:Store.config.wallpaper.fit==="stretch"?Image.Stretch:Image.PreserveAspectCrop
                 asynchronous:true
             }
@@ -71,6 +73,7 @@ ShellRoot {
     PanelWindow {
         id:notificationWindow
         screen:Quickshell.screens.find(s=>s.name===Store.bannerMonitor) || Quickshell.screens[0]
+        visible:popup.card.visible
         anchors{left:true;right:true;top:true;bottom:true}
         color:"transparent";exclusionMode:ExclusionMode.Ignore
         WlrLayershell.layer:WlrLayer.Overlay

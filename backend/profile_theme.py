@@ -15,6 +15,23 @@ def set_picture(base,path):
     tmp=dest.with_suffix('.tmp');image.save(tmp,format='PNG');tmp.replace(dest)
     return dest
 
+def set_brand_icon(base,path):
+    source=Path(path).expanduser().resolve()
+    if not source.is_file():raise ValueError('Choose an existing image file')
+    dest_dir=base/'profile';dest_dir.mkdir(parents=True,exist_ok=True)
+    if source.suffix.lower()=='.svg':
+        data=source.read_bytes()
+        if len(data)>1_048_576:raise ValueError('Choose an SVG smaller than 1 MiB')
+        dest=dest_dir/'brand-icon.svg'
+        tmp=dest.with_suffix('.tmp');tmp.write_bytes(data);tmp.replace(dest)
+        return dest.as_uri()+'?v='+str(dest.stat().st_mtime_ns)
+    with Image.open(source) as im:
+        if im.width*im.height>50_000_000:raise ValueError('Choose an image smaller than 50 megapixels')
+        image=ImageOps.contain(ImageOps.exif_transpose(im).convert('RGBA'),(256,256),Image.Resampling.LANCZOS)
+    dest=dest_dir/'brand-icon.png'
+    tmp=dest.with_suffix('.tmp');image.save(tmp,format='PNG');tmp.replace(dest)
+    return dest.as_uri()+'?v='+str(dest.stat().st_mtime_ns)
+
 def lock_config(base):
     try:colors=json.loads((base/'cache/palette.json').read_text())
     except (OSError,ValueError):colors={}

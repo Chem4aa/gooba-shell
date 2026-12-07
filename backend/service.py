@@ -17,13 +17,15 @@ from pathlib import Path
 from desktop_settings import desktop_config, settings_catalog
 from audio_mixer import playback_streams, change_stream
 from recording import Recorder
+from replay import Replay
 import shortcuts
 import appearance
 import social
 from security_manager import Security
 from updates import Updates
 from displays import Displays
-from profile_theme import set_picture, write_lock
+from profile_theme import set_picture, set_brand_icon, write_lock
+from usage_alerts import UsageAlerts
 from notification_policy import game_visible
 from weather import forecast
 from special_workspaces import names as special_names, workspace_rows
@@ -62,8 +64,9 @@ class Service:
             self.config=Config(CONFIG/'recovery.json'); emit({'error':'Invalid settings.json; using recovery.json: '+str(e)})
         self.game=GameEffects(RUNTIME/"game-effects.json"); self.notes=Notes(CONFIG/"notes")
         self.recorder=Recorder(Path.home()/"Videos/Recordings",emit)
+        self.replay=Replay(Path.home()/"Videos/Clips",RUNTIME,emit)
         self.displays=Displays(CONFIG,RUNTIME,run)
-        self.updates=Updates(CONFIG,self.config,emit);self.security=Security(CONFIG,emit);self.usage=UsageMonitor();self.tasks=TaskMonitor();self.last_chime=0;self.desktop_signature=None;self.animation_signature=None;self.border_signature=None;self.library_task=None
+        self.updates=Updates(CONFIG,self.config,emit);self.security=Security(CONFIG,emit);self.usage=UsageMonitor();self.usage_alerts=UsageAlerts();self.tasks=TaskMonitor();self.last_chime=0;self.desktop_signature=None;self.animation_signature=None;self.border_signature=None;self.library_task=None
         self.wp=Wallpapers(RUNTIME,CACHE,emit); self.monitors=[]; self.clients=[]; self.state={}
         self.apps=applications(); self.open=False; self.locked=False; self.wake=asyncio.Event(); self.stop=asyncio.Event()
         self.wp_lock=asyncio.Lock(); self.lock=asyncio.Lock(); self.prev_cpu=None; self.pending=None; self.palette_key=None
@@ -98,7 +101,9 @@ class Service:
                 self.state['monitors']=self.monitors
                 self.state['social']=social.rows(self.apps,self.clients)
                 self.state['windows']=[{'address':c['address'],'title':c.get('title',''),'class':c.get('class','')} for c in self.clients if c.get('mapped',True)]
-                self.state['avatar']=(CONFIG/'profile/avatar.png').as_uri()+'?v='+str((CONFIG/'profile/avatar.png').stat().st_mtime_ns) if (CONFIG/'profile/avatar.png').exists() else ''
+                avatar_path=CONFIG/'profile/avatar.png'
+                try: self.state['avatar']=avatar_path.as_uri()+'?v='+str(avatar_path.stat().st_mtime_ns)
+                except OSError: self.state['avatar']=''
                 self.state['gameActive']=game_visible(self.monitors,self.clients)
                 self.state['fullscreenMonitors']=[m['name'] for m in self.monitors if any(c.get('fullscreen')==2 and c.get('monitor')==m['id'] and c.get('workspace',{}).get('id') in (m.get('activeWorkspace',{}).get('id'),m.get('specialWorkspace',{}).get('id')) for c in self.clients)]
                 self.emit_state()
@@ -106,9 +111,28 @@ class Service:
             try: await asyncio.wait_for(self.wake.wait(),.25 if any(p['resume_at'] is not None for p in self.wp.players.values()) else 3)
             except asyncio.TimeoutError: pass
             self.wake.clear()
+    async def hypr_socket_query(self,cmd):
+        sig=os.environ.get('HYPRLAND_INSTANCE_SIGNATURE','')
+        if not sig: return None
+        path=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/'hypr'/sig/'.socket.sock'
+        if not path.exists(): return None
+        writer=None
+        try:
+            reader,writer=await asyncio.wait_for(asyncio.open_unix_connection(str(path)),2)
+            writer.write(cmd.encode()); await writer.drain()
+            data=await asyncio.wait_for(reader.read(),5)
+            return data.decode(errors='replace').strip()
+        except (OSError,asyncio.TimeoutError): return None
+        finally:
+            if writer:
+                writer.close()
+                try: await writer.wait_closed()
+                except OSError: pass
     async def hypr(self):
         # Never turn missing/unparseable compositor state into 'safe to resume'.
-        m,c=await asyncio.gather(run('hyprctl','-j','monitors'),run('hyprctl','-j','clients'))
+        sm,sc=await asyncio.gather(self.hypr_socket_query('j/monitors'),self.hypr_socket_query('j/clients'))
+        if sm is not None and sc is not None: m,c=(sm,''),(sc,'')
+        else: m,c=await asyncio.gather(run('hyprctl','-j','monitors'),run('hyprctl','-j','clients'))
         try:
             if m[1] or c[1]: raise ValueError()
             monitors=json.loads(m[0]); clients=json.loads(c[0])
@@ -189,18 +213,27 @@ class Service:
         self.border_signature=signature
 
     async def stats(self):
-        volume,media,wifi,bt,bright,position,mic=await asyncio.gather(
+        try: has_backlight=any(Path('/sys/class/backlight').iterdir())
+        except OSError: has_backlight=False
+        calls=[
             run('wpctl','get-volume','@DEFAULT_AUDIO_SINK@'),
-            run('playerctl','metadata','--format','{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}'),
-            run('nmcli','-t','-f','WIFI','general'),run('bluetoothctl','show'),run('brightnessctl','-m'),run('playerctl','position'),run('wpctl','get-volume','@DEFAULT_AUDIO_SOURCE@'))
+            run('playerctl','metadata','--format','{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{mpris:length}}\t{{position}}'),
+            run('nmcli','-t','-f','WIFI','general'),
+            run('bluetoothctl','show'),
+            run('wpctl','get-volume','@DEFAULT_AUDIO_SOURCE@'),
+        ]
+        if has_backlight: calls.append(run('brightnessctl','-m'))
+        results=await asyncio.gather(*calls)
+        volume,media,wifi,bt,mic=results[:5]
+        bright=results[5] if has_backlight else ('','none')
         match=re.search(r'Volume:\s+([\d.]+)',volume[0]); self.state['volume']=float(match[1]) if match else 0
         micmatch=re.search(r'Volume:\s+([\d.]+)',mic[0]); self.state['micVolume']=float(micmatch[1]) if micmatch else 0
         self.state['micMuted']='MUTED' in mic[0];self.state['micAvailable']=not bool(mic[1])
         self.state['muted']='MUTED' in volume[0]; self.state['audioAvailable']=not bool(volume[1])
         parts=media[0].split('\t'); self.state['media']={'status':parts[0] if len(parts)>1 else '', 'title':parts[1] if len(parts)>1 else 'Nothing playing','artist':parts[2] if len(parts)>2 else '', 'art':parts[3] if len(parts)>3 else ''}
-        try: self.state['media']['length']=int(parts[4])/1000000 if len(parts)>4 else 0
+        try: self.state['media']['length']=int(parts[4])/1000000 if len(parts)>4 and parts[4] else 0
         except ValueError: self.state['media']['length']=0
-        try: self.state['media']['position']=float(position[0])
+        try: self.state['media']['position']=int(parts[5])/1000000 if len(parts)>5 and parts[5] else 0
         except ValueError: self.state['media']['position']=0
         self.state['wifi']=wifi[0]=='enabled'; self.state['bluetooth']='Powered: yes' in bt[0]
         self.state['networkAvailable']=not bool(wifi[1]); self.state['bluetoothAvailable']=not bool(bt[1])
@@ -213,13 +246,27 @@ class Service:
             except OSError: pass
         self.state['battery']=round(sum(batteries)/len(batteries)) if batteries else -1; self.state['onBattery']=on_battery
         try:
-            cpu=list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9])); total=sum(cpu); idle=cpu[3]+cpu[4]
+            with open('/proc/stat','r') as f: cpu=list(map(int,f.readline().split()[1:9]))
+            total=sum(cpu); idle=cpu[3]+cpu[4]
             self.state['cpu']=round(100*(1-(idle-self.prev_cpu[1])/max(1,total-self.prev_cpu[0]))) if self.prev_cpu else 0; self.prev_cpu=(total,idle)
-            mem=dict((k,int(v.split()[0])) for k,v in (line.split(':',1) for line in Path('/proc/meminfo').read_text().splitlines()))
+            mem={}
+            with open('/proc/meminfo','r') as f:
+                for line in f:
+                    k,_,v=line.partition(':')
+                    if k in ('MemTotal','MemAvailable'):
+                        mem[k]=int(v.split()[0])
+                        if len(mem)==2: break
             self.state['memory']=round(100*(1-mem['MemAvailable']/mem['MemTotal']))
         except (OSError,ValueError,KeyError): pass
         self.state['gpus']=gpu_stats()
+        try:
+            st=os.statvfs('/')
+            total=st.f_blocks*st.f_frsize
+            self.state['disk']=round(100*(1-(st.f_bavail*st.f_frsize)/total)) if total>0 else None
+        except OSError: self.state['disk']=None
         self.state['user']=getpass.getuser(); self.state['hostname']=os.uname().nodename
+        for alert in self.usage_alerts.check(self.config.data['notifications'],self.state):
+            emit({'usageAlert':alert})
     async def assets(self):
         outputs=copy.deepcopy(self.config.data['wallpaper']['outputs']); posters={}
         for name,entry in outputs.items():
@@ -280,6 +327,8 @@ class Service:
                 try:self.reload_settings()
                 except Exception as error:emit({'error':'Settings file: '+str(error)})
                 await self.apply_preferences()
+                if self.replay.busy() and (self.locked or not self.state.get('compositorConnected') or self.replay.monitor not in [m['name'] for m in self.monitors]):
+                    await self.replay.stop();emit({'notice':'Instant Replay stopped because the session locked or its display disconnected.'})
                 try:
                     if self.pending and time.monotonic()>=self.pending['deadline']:
                         self.config.change('island',self.pending['old']);self.pending=None;self.send_config()
@@ -340,14 +389,14 @@ class Service:
             self.reload_settings()
             op=msg.get('op'); val=msg.get('value'); key=msg.get('key','')
             if op=='shell-restart':
-                if self.updates.state['busy'] or self.recorder.status()['active'] or self.displays.pending() or self.pending:
-                    emit({'restartError':'Finish updates, recording or pending display/placement changes before restarting.'})
+                if self.replay.busy() or self.updates.state['busy'] or self.recorder.status()['active'] or self.displays.pending() or self.pending:
+                    emit({'restartError':'Turn off Instant Replay and finish updates, recording or pending display/placement changes before restarting.'})
                 else:
                     emit({'shellRestart':True});self.stop.set()
             elif op=='update-status':self.updates.publish()
             elif op=='update-check':self.updates.start('check')
             elif op=='update-install':
-                if self.recorder.status()['active'] or self.displays.pending() or self.pending:raise ValueError('Finish recording and confirm pending display changes before updating.')
+                if self.replay.busy() or self.recorder.status()['active'] or self.displays.pending() or self.pending:raise ValueError('Turn off Instant Replay, finish recording and confirm pending display changes before updating.')
                 self.updates.start('install',str(val))
             elif op=='appearance-list':
                 try:emit({'appearanceAssets':await asyncio.to_thread(appearance.catalog,CACHE),'appearanceError':''})
@@ -404,7 +453,19 @@ class Service:
             elif op=='audio-refresh': await self.audio_refresh()
             elif op in ('stream-volume','stream-mute'):
                 await change_stream(msg,run);await self.audio_refresh()
+            elif op=='replay-start':
+                if self.recorder.status()['active'] or self.recorder.stopping:raise ValueError('Stop recording before enabling Instant Replay; only one encoder runs at a time.')
+                if self.locked:raise ValueError('Unlock the session before starting replay')
+                await self.hypr();monitor=str(msg.get('monitor',''))
+                if monitor not in [m['name'] for m in self.monitors]:raise ValueError('Select a connected monitor')
+                prefs=self.config.data['replay'];emit({'ui':'close'})
+                await asyncio.sleep(.35)
+                await self.replay.start(monitor,int(prefs['seconds']),prefs['profile'],prefs['audio'])
+            elif op=='replay-stop':await self.replay.stop()
+            elif op=='replay-save':self.replay.save()
+            elif op=='replay-status':self.replay.publish()
             elif op=='record-start':
+                if self.replay.busy():raise ValueError('Turn off Instant Replay before starting a separate recording.')
                 await self.hypr();monitor=str(msg.get('monitor',''))
                 if monitor not in [m['name'] for m in self.monitors]:raise ValueError('Select a connected monitor')
                 emit({'ui':'close'})
@@ -445,6 +506,8 @@ class Service:
                 emit({'ui':'close'})
             elif op=='profile-select':
                 if not getattr(self,'profile_task',None) or self.profile_task.done():self.profile_task=asyncio.create_task(self.select_profile())
+            elif op=='brand-icon-select':
+                if not getattr(self,'brand_icon_task',None) or self.brand_icon_task.done():self.brand_icon_task=asyncio.create_task(self.select_brand_icon())
             elif op in ('note-current','notes-session'): emit({'noteSession':note_session(self.notes)})
             elif op=='notes-session-save':remember_session(self.notes,msg)
             elif op=='note-paste':emit({'notePaste':{'tabId':msg.get('tabId'),'position':msg.get('position',0),'image':await clipboard_image(self.notes)}})
@@ -472,9 +535,9 @@ class Service:
             elif op=='activate':
                 kind=msg['kind']; ident=str(val)
                 if kind=='app' and ident=='gooba-notepad':emit({'ui':'panel','panel':'notepad'})
-                elif kind=='app' and ident=='gooba-files':
+                elif kind=='app' and ident in ('gooba-files','gooba-media'):
                     emit({'ui':'close'})
-                    await asyncio.create_subprocess_exec(str(ROOT/'bin/gooba-files'),stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL,start_new_session=True)
+                    await asyncio.create_subprocess_exec(str(ROOT/'bin'/ident),stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL,start_new_session=True)
                 elif kind=='app' and any(a['id']==ident for a in self.apps):
                     emit({'ui':'close'})
                     # Desktop applications may inherit stdout. Do not wait for a
@@ -550,7 +613,9 @@ class Service:
             elif op=='bt-scan':
                 asyncio.create_task(run('bluetoothctl','--timeout','12','scan','on',timeout=15))
             elif op=='lock': await self.start_lock()
-            elif op=='locked': self.locked=bool(val)
+            elif op=='locked':
+                self.locked=bool(val)
+                if self.locked and self.replay.busy():await self.replay.stop()
             elif op=='power' and val in ('suspend','hibernate','reboot','poweroff','logout'):
                 if not msg.get('confirmed'): raise ValueError('Confirmation required')
                 if val=='logout': await self.checked('hyprctl','eval','hl.dispatch(hl.dsp.exit())')
@@ -576,6 +641,17 @@ class Service:
                 write_lock(CONFIG);self.state['avatar']=avatar.as_uri()+'?v='+str(avatar.stat().st_mtime_ns);self.emit_state()
         except Exception as e:emit({'error':str(e)})
         emit({'ui':'panel','panel':'home'})
+
+    async def select_brand_icon(self):
+        name,error=await run('zenity','--file-selection','--title=Choose your main shell icon','--file-filter=Images | *.png *.svg *.jpg *.jpeg *.webp',timeout=120)
+        try:
+            if name and not error:
+                uri=await asyncio.to_thread(set_brand_icon,CONFIG,name)
+                async with self.lock:
+                    self.config.change('appearance.mainIcon',uri)
+                    self.send_config()
+                    emit({'notice':'Main shell icon updated'})
+        except Exception as e:emit({'error':str(e)})
 
     async def load_weather(self):
         emit({'weatherLoading':True,'weatherError':''})
@@ -654,7 +730,7 @@ class Service:
         self.send_config(); emit({'palette':self.current_palette,'displayPreview':self.displays.pending()})
         loop=asyncio.get_running_loop()
         for sig in (signal.SIGTERM,signal.SIGINT): loop.add_signal_handler(sig,self.stop.set)
-        self.updates.publish()
+        self.updates.publish();self.replay.publish()
         tasks=[asyncio.create_task(self.updates.loop()),asyncio.create_task(self.policy_loop()),asyncio.create_task(self.cycle()),asyncio.create_task(self.hypr_events()),asyncio.create_task(self.stdin()),asyncio.create_task(audio_loop(self.config,RUNTIME,emit))]
         await self.stop.wait()
         if self.library_task:tasks.append(self.library_task)
@@ -664,6 +740,7 @@ class Service:
         if self.idle and self.idle.returncode is None:self.idle.terminate();await self.idle.wait()
         await self.updates.close()
         await self.security.cancel()
+        await self.replay.stop()
         await self.recorder.stop()
         await self.wp.close()
         try:await self.game.apply(False,run)
