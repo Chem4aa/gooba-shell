@@ -43,7 +43,7 @@ def main():
         record['files'].append({'target':str(target),'backup':str(backup) if backup else None})
     try:
         if dest==SOURCE or dest in SOURCE.parents: parser.error('Run installer from an extracted copy, not the installation directory')
-        stage(dest);shutil.copytree(SOURCE,dest,ignore=shutil.ignore_patterns('__pycache__','.git','*.pyc'))
+        stage(dest);shutil.copytree(SOURCE,dest,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','.git','*.pyc','tests','tools','docs'))
         for name in ('isle','islectl','isle-lock','isle-benchmark','gooba-files','gooba-wallpapers','gooba-media'):
             path=home/'.local/bin'/name;stage(path);path.symlink_to(dest/'bin'/name)
         desktop=data/'applications/gooba-files.desktop';stage(desktop)

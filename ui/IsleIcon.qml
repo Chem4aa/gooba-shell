@@ -63,7 +63,8 @@ Item {
         next:"M19 5 V19 M5 5 L16 12 L5 19 Z",
         calculator:"M7 2 H17 Q19 2 19 4 V20 Q19 22 17 22 H7 Q5 22 5 20 V4 Q5 2 7 2 Z M9 6 H15 M9 11 H9.01 M15 11 H15.01 M9 15 H9.01 M15 15 H15.01 M9 19 H9.01 M15 19 H15.01",
         edit:"M4 16 L15 5 Q17 3 19 5 Q21 7 19 9 L8 20 L3 21 Z M14 6 L18 10",
-        action:"M13 2 L5 13 H11 L10 22 L20 9 H14 Z"
+        action:"M13 2 L5 13 H11 L10 22 L20 9 H14 Z",
+        gamepad:"M6 8 H18 Q21 8 21.5 11 L22 15 Q22 18 19.5 18 Q18 18 17 16.5 L15.5 15 H8.5 L7 16.5 Q6 18 4.5 18 Q2 18 2 15 L2.5 11 Q3 8 6 8 Z M7 11.5 V14.5 M5.5 13 H8.5 M15.5 12 H15.51 M17.5 13.5 H17.51"
     })
     Item {
         width:24; height:24; anchors.centerIn:parent

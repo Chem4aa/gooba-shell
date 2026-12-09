@@ -13,12 +13,11 @@ def build(tag,output):
  if archive.exists():raise ValueError('Output archive already exists')
  with tempfile.TemporaryDirectory(prefix='gooba-package-') as d:
   stage=Path(d)/'gooba-shell';stage.mkdir()
-  for name in ('backend','bin','ui','files','assets','wallpapers','config','greeter','tools','tests'):
+  for name in ('backend','bin','ui','files','assets','wallpapers','config','greeter','lockscreen'):
    source=ROOT/name
    if source.is_dir():shutil.copytree(source,stage/name,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
   for name in ('shell.qml','files.qml','media.qml','capture.qml','install.py','install.sh','dependencies.sh','LICENSE','README.md','CHANGELOG.md'):
    if (ROOT/name).is_file():shutil.copy2(ROOT/name,stage/name)
-  shutil.copytree(ROOT/'docs',stage/'docs',ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
   (stage/'VERSION').write_text(tag.removeprefix('v')+'\n')
   with tarfile.open(archive,'w:gz',dereference=False) as tar:tar.add(stage,arcname='gooba-shell')
   try:unpack(archive,Path(d)/'validation',tag)

@@ -1,5 +1,0 @@
-...........................s..........
-Qt offscreen renders: 15 views, 0 QML runtime errors.
-Quickshell entrypoint: parsed by Qt qmlformat.
-Bash entrypoints: bash -n passed.
-Not tested here: actual Wayland/Hyprland/Quickshell runtime, D-Bus desktop services, mpvpaper video rendering, RX 9070 XT GPU usage.

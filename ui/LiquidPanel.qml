@@ -48,7 +48,7 @@ Item {
 
     // Soft outer wallpaper-accent glow ring outside the clipped surface (Slime theme)
     Rectangle {
-        visible: Store.slimeTheme && !liquidMeniscus.visible && !root.hideBorder && root.progress > 0.02
+        visible: Store.slimeTheme && Store.glassEffect && !liquidMeniscus.visible && !root.hideBorder && root.progress > 0.02
         x: surface.x - 3; y: surface.y - 3
         width: surface.width + 6; height: surface.height + 6
         radius: surface.radius + 3
@@ -68,7 +68,7 @@ Item {
         radius: 27 * (1 - root.bloom) + root.cornerRadius * root.bloom
         opacity: root.smooth(root.progress / .18)
         color: liquidMeniscus.visible ? "transparent" : root.color
-        border.color: Store.slimeTheme ? Qt.alpha(Store.accent, 0.62) : Store.colors.border
+        border.color: (Store.slimeTheme && Store.glassEffect) ? Qt.alpha(Store.accent, 0.62) : Store.colors.border
         border.width: (liquidMeniscus.visible || root.hideBorder) ? 0 : 1
         clip: true
         Item { id: body; width: root.width; height: root.height; anchors.centerIn: parent; opacity: root.contentOpacity }

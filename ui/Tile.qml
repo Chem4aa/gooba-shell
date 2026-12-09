@@ -3,17 +3,18 @@ import QtQuick
 Rectangle {
     id: tile
     property bool glowing: false
+    readonly property bool glass: Store.slimeTheme && Store.glassEffect
     radius: Store.slimeTheme ? Math.max(18, Store.config.appearance.cardRadius) : Store.config.appearance.cardRadius
-    color: Qt.alpha(Store.colors.card, Store.slimeTheme ? 0.72 : 0.82)
+    color: Qt.alpha(Store.colors.card, glass ? Math.max(0.24, Store.surfaceAlpha * 0.78) : Math.max(0.30, Store.surfaceAlpha * 0.90))
     border.width: Store.config.appearance.border ? 1 : 0
-    border.color: Store.slimeTheme
+    border.color: glass
         ? Qt.alpha(Store.accent, tile.glowing ? 0.68 : 0.28)
-        : Store.colors.border
+        : (tile.glowing ? Store.accent : Store.colors.border)
     Behavior on border.color { ColorAnimation { duration: Store.motion ? 130 : 0 } }
 
-    // Subtle soft outer luminous halo (Slime theme)
+    // Subtle soft outer luminous halo (Glass panel effect enabled)
     Rectangle {
-        visible: Store.slimeTheme && Store.config.appearance.border
+        visible: tile.glass && Store.config.appearance.border
         anchors.fill: parent
         anchors.margins: -2
         radius: parent.radius + 2
@@ -23,9 +24,9 @@ Rectangle {
         z: -1
     }
 
-    // Subtle top-edge inner glass highlight (Slime theme)
+    // Subtle top-edge inner glass highlight (Glass panel effect enabled)
     Rectangle {
-        visible: Store.slimeTheme
+        visible: tile.glass
         anchors.fill: parent
         anchors.margins: 1
         radius: Math.max(0, parent.radius - 1)

@@ -7,6 +7,8 @@ QtObject {
     property var config: JSON.parse(JSON.stringify(Defaults.config))
     readonly property string shellTheme: (config && config.appearance && config.appearance.theme) || "slime"
     readonly property bool slimeTheme: shellTheme !== "legacy"
+    readonly property bool glassEffect: !config || !config.appearance || config.appearance.glassEffect !== false
+    readonly property real surfaceAlpha: (config && config.appearance && typeof config.appearance.opacity === "number") ? config.appearance.opacity : 0.9
     readonly property var secondaryPanels: ["wallpaper", "search", "sound", "devices", "specials", "weather", "calendar"]
     readonly property bool isSecondaryPanel: secondaryPanels.indexOf(panel) >= 0
     readonly property string brandIconValue: (config && config.appearance && config.appearance.mainIcon) || "isle"
@@ -46,6 +48,7 @@ QtObject {
     property var weather: ({})
     property bool weatherLoading: false
     property string weatherError: ""
+    property var calendarEvents: ({})
     property bool settingsOpen: false
     property bool noteOpen: false
     property var note: ({text:"",path:"",revision:"",savedText:""})
@@ -61,6 +64,7 @@ QtObject {
     property var annotation: null
     property bool annotationSaving:false
     property var updates:({busy:false,installed:"",status:"Not checked yet",release:null,restartRequired:false})
+    property var greeter:({enabled:false,activeGreeter:"",activeCommand:"",greetdInstalled:true,greetdEnabled:false,otherDms:[],hasBackup:false,backupGreeter:"",pkexecAvailable:true,restartRequired:false,updateAvailable:false,busy:false,error:""})
     property var security:({running:false,status:"Idle · manual scans only",report:null})
     property var usage:({history:[],cores:[],gpuDetails:[]})
     property string panel: "home"
@@ -117,6 +121,7 @@ QtObject {
     function activate(row) { if(!row)return; if(row.kind==="app" || row.kind==="window")close(); send({op:"activate",kind:row.kind,value:row.id}); }
     function receive(m) {
         if(m.updates)updates=m.updates;
+        if(m.greeter)greeter=m.greeter;
         if(m.updateAvailable)notify({id:-Date.now(),app:"Gooba Shell",summary:"Shell update available",body:m.updateAvailable+" is available. Open Settings → Advanced to install it.",icon:"system-software-update",image:"",silent:true});
         if(m.security)security=m.security;
         if(m.usage)usage=m.usage;
@@ -145,6 +150,7 @@ QtObject {
         if(m.weather)weather=m.weather;
         if(m.weatherLoading!==undefined)weatherLoading=m.weatherLoading;
         if(m.weatherError!==undefined)weatherError=m.weatherError;
+        if(m.calendarEvents!==undefined)calendarEvents=m.calendarEvents;
         if(m.layoutChanged)notify({id:-Date.now(),app:"gooba shell",summary:"Keyboard layout",body:m.layoutChanged,icon:"input-keyboard",silent:true});
         if(m.usageAlert)notify(m.usageAlert);
         if(m.state)state=Object.assign({},state,m.state);
@@ -184,7 +190,7 @@ QtObject {
         notifications=list.slice(0,config.notifications.historyLimit);
         for(let old of list.slice(config.notifications.historyLimit)){if(old.live)old.live.dismiss();}
         if(!config.notifications.dnd){
-            if(config.notifications.sound && !n.silent)send({op:"notification-sound"});
+            if(config.notifications.sound && !n.silent)send(n.soundFile?{op:"notification-sound",file:n.soundFile}:{op:"notification-sound"});
             if(!suppressNotificationPopup){
                 bannerMonitor=config.notifications.monitorMode==="active"?activeMonitor():(config.notifications.monitor || config.island.monitor || screenNames[0] || "");
                 banner=n;bannerTimer.restart();

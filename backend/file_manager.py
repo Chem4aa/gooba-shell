@@ -129,11 +129,17 @@ class Files:
                 self.emit({'notice':'Remembered '+app.get_display_name()+' for '+(ext+' files' if ext else mime+' files')+' in Gooba Files.'})
         elif not Gio.AppInfo.launch_default_for_uri(target.get_uri(),None):
             raise ValueError('No application could open this file; choose Open with…')
+    def _trash_files_dir(self):
+        data_home=Path(os.environ.get('XDG_DATA_HOME') or (Path.home()/'.local/share'))
+        return data_home/'Trash/files'
     def places(self):
         home=Path.home();places=[{'name':'Home','uri':home.as_uri(),'icon':'user-home'}]
-        for label in ('Desktop','Documents','Downloads','Pictures','Music','Videos'):
-            try:result=subprocess.run(['xdg-user-dir',label.upper()],capture_output=True,text=True,timeout=2);p=Path(result.stdout.strip()) if result.returncode==0 else home/label
+        for label,xdg_key in (('Desktop','DESKTOP'),('Documents','DOCUMENTS'),('Downloads','DOWNLOAD'),('Pictures','PICTURES'),('Music','MUSIC'),('Videos','VIDEOS')):
+            try:
+                result=subprocess.run(['xdg-user-dir',xdg_key],capture_output=True,text=True,timeout=2)
+                p=Path(result.stdout.strip()) if result.returncode==0 and result.stdout.strip() else home/label
             except (OSError,subprocess.TimeoutExpired):p=home/label
+            if p==home and (home/label).is_dir():p=home/label
             if p.is_dir() and p!=home:places.append({'name':label,'uri':p.as_uri(),'icon':'folder-'+label.lower()})
         places.extend([{'name':'File system','uri':'file:///','icon':'drive-harddisk'},{'name':'Trash','uri':'trash:///','icon':'user-trash'}])
         monitor=Gio.VolumeMonitor.get()
@@ -184,6 +190,27 @@ class Files:
         rows.sort(key=lambda r:(r['mountpoint']!='/' ,r['name'].casefold()))
         return rows
     def properties(self,uri):
+        if uri.rstrip('/')=='trash:':
+            trash_dir=self._trash_files_dir()
+            vol=None
+            stat_target=trash_dir if trash_dir.exists() else Path.home()
+            try:
+                st=os.statvfs(stat_target);total=st.f_blocks*st.f_frsize
+                if total>0:
+                    free=st.f_bavail*st.f_frsize;used=max(0,total-free)
+                    vol={'total':total,'used':used,'free':free,'percent':round(used/total*100,1)}
+            except OSError:pass
+            mtime=0
+            try:mtime=int(trash_dir.stat().st_mtime) if trash_dir.exists() else 0
+            except OSError:pass
+            return {
+                'uri':'trash:///','path':str(trash_dir),'name':'Trash','directory':True,'symlink':False,
+                'size':0,'modified':mtime,'created':0,'accessed':0,'mime':'inode/directory',
+                'mimeDescription':'Trash','icon':'user-trash','hidden':False,'mode':0o40700,
+                'modeText':'drwx------','modeOctal':'0700','owner':'','group':'',
+                'symlinkTarget':'','readable':True,'writable':True,'executable':True,
+                'original':'','volume':vol,
+            }
         f=file(uri);i=f.query_info(PROP_ATTR,Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,None)
         row=info_row(f,i);path=f.get_path() or ''
         if row['symlink'] and path:row['directory']=os.path.isdir(path)
@@ -218,8 +245,17 @@ class Files:
         row['volume']=vol
         return row
     def folder_usage(self,uri,cancel=None,report=None,limit=12):
-        f=file(uri);path=f.get_path()
-        if not path or not os.path.isdir(path):raise ValueError('Space analysis requires a local folder')
+        is_trash=uri.rstrip('/')=='trash:'
+        if is_trash:
+            trash_dir=self._trash_files_dir()
+            if not trash_dir.is_dir():
+                empty={'uri':'trash:///','path':str(trash_dir),'size':0,'files':0,'folders':0,'skipped':0,'top':[],'scanning':False,'cancelled':False}
+                if report:report(empty)
+                return empty
+            f=file('trash:///');path=str(trash_dir)
+        else:
+            f=file(uri);path=f.get_path()
+            if not path or not os.path.isdir(path):raise ValueError('Space analysis requires a local folder')
         allowed_devs=_same_disk_devs(path)
         total_size=0;file_count=0;folder_count=0;skipped=0;seen_inodes=set()
         direct={};stack=[];last_emit=time.monotonic()
@@ -385,6 +421,8 @@ class Files:
                 progress.last=now;self.emit({'job':{'id':msg.get('id'),'action':action,'current':current,'total':total,'finished':False}})
         progress.last=0
         if action in ('compress','extract'):return self.archive(msg,cancel,progress)
+        if action=='empty-trash':
+            return self.empty_trash(cancel,progress,root_uri=msg.get('destination') or 'trash:///')
         if action in ('mkdir','new-file'):
             target=named(file(msg['destination']),msg['name'])
             if action=='mkdir':target.make_directory(cancel)
@@ -407,6 +445,37 @@ class Files:
                 completed.append(uri)
             except Exception as e:raise ValueError(f'{e}\nCompleted {len(completed)} of {len(sources)} items. Existing files were not replaced; partial destinations, if any, were retained.') from e
         return completed
+    def _delete_tree(self,target,cancel):
+        try:target.delete(cancel);return
+        except GLib.Error as e:
+            if not e.matches(Gio.io_error_quark(),Gio.IOErrorEnum.NOT_EMPTY):raise
+        enum=target.enumerate_children('standard::name',Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,cancel)
+        try:
+            while True:
+                child=enum.next_file(cancel)
+                if child is None:break
+                self._delete_tree(target.get_child(child.get_name()),cancel)
+        finally:enum.close(None)
+        target.delete(cancel)
+    def empty_trash(self,cancel=None,progress=None,root_uri='trash:///'):
+        cancel=cancel or Gio.Cancellable()
+        trash=file(root_uri)
+        enum=trash.enumerate_children('standard::name',Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,cancel)
+        children=[]
+        try:
+            while True:
+                child=enum.next_file(cancel)
+                if child is None:break
+                children.append(trash.get_child(child.get_name()))
+        finally:enum.close(None)
+        deleted=[]
+        total=len(children)
+        for idx,item in enumerate(children,1):
+            if cancel.is_cancelled():raise ValueError('Cancelled emptying Trash.')
+            self._delete_tree(item,cancel)
+            deleted.append(item.get_uri())
+            if progress:progress(idx,total)
+        return deleted
     def archive(self,msg,cancel,progress):
         sources=[file(u).get_path() for u in msg.get('sources',[])]
         destination=file(msg['destination']).get_path()
@@ -478,6 +547,49 @@ class Files:
         # Standard GNOME/KDE-compatible cut/copy payload; filenames remain URI escaped.
         payload=('cut' if msg.get('cut') else 'copy')+'\n'+'\n'.join(uris)
         subprocess.run(['wl-copy','--type','x-special/gnome-copied-files'],input=payload.encode(),check=True,timeout=5)
+    def copy_name(self,sources):
+        names=[]
+        for u in (sources or []):
+            p=file(u).get_path()
+            if p: names.append(Path(p).name or p)
+            else:
+                from urllib.parse import unquote,urlsplit
+                names.append(Path(unquote(urlsplit(u).path).rstrip('/')).name or u)
+        if not names: raise ValueError('Select a file or folder first')
+        text='\n'.join(names)
+        subprocess.run(['wl-copy','--type','text/plain;charset=utf-8'],input=text.encode('utf-8'),check=True,timeout=5)
+        return len(names)
+    def copy_path(self,sources):
+        paths=[]
+        for u in (sources or []):
+            p=file(u).get_path()
+            paths.append(p if p else str(u))
+        if not paths: raise ValueError('Select a file or folder first')
+        text='\n'.join(paths)
+        subprocess.run(['wl-copy','--type','text/plain;charset=utf-8'],input=text.encode('utf-8'),check=True,timeout=5)
+        return len(paths)
+    def copy_image(self,uri):
+        p=file(uri).get_path()
+        if not p or not os.path.isfile(p): raise ValueError('Choose a local image file')
+        raw=Path(p).read_bytes()
+        png_bytes=None
+        if raw.startswith(b'\x89PNG\r\n\x1a\n'):
+            png_bytes=raw
+        else:
+            try:
+                import io
+                from PIL import Image,ImageOps
+                with Image.open(io.BytesIO(raw)) as im:
+                    im=ImageOps.exif_transpose(im)
+                    if im.mode not in ('RGB','RGBA'): im=im.convert('RGBA')
+                    buf=io.BytesIO();im.save(buf,format='PNG');png_bytes=buf.getvalue()
+            except Exception:
+                if shutil.which('ffmpeg'):
+                    res=subprocess.run(['ffmpeg','-v','error','-i',p,'-frames:v','1','-f','image2pipe','-vcodec','png','-'],capture_output=True,timeout=8)
+                    if res.returncode==0 and res.stdout.startswith(b'\x89PNG\r\n\x1a\n'): png_bytes=res.stdout
+        if not png_bytes: raise ValueError('Could not decode this image for clipboard copy')
+        subprocess.run(['wl-copy','--type','image/png'],input=png_bytes,check=True,timeout=5)
+        return Path(p).name
     def read_clipboard(self):
         for mime in ('x-special/gnome-copied-files','text/uri-list'):
             p=subprocess.run(['wl-paste','--no-newline','--type',mime],capture_output=True,text=True,timeout=3)
@@ -510,6 +622,9 @@ class Bridge:
             elif op=='preview':self.emit({'preview':self.files.preview(msg['uri']),'id':ident})
             elif op=='save':self.files.save(msg)
             elif op=='clipboard':self.files.clipboard(msg);self.emit({'notice':'Cut to clipboard' if msg.get('cut') else 'Copied to clipboard'})
+            elif op=='copy-name':n=self.files.copy_name(msg.get('sources',[]));self.emit({'notice':'Copied name to clipboard' if n==1 else f'Copied {n} names to clipboard'})
+            elif op=='copy-path':n=self.files.copy_path(msg.get('sources',[]));self.emit({'notice':'Copied path to clipboard' if n==1 else f'Copied {n} paths to clipboard'})
+            elif op=='copy-image':name=self.files.copy_image(msg.get('uri',''));self.emit({'notice':f'Copied image ({name}) to clipboard'})
             elif op=='paste':self.emit({'clipboard':self.files.read_clipboard(),'id':ident})
             elif op=='open':
                 self.files.open_file(msg['uri'])

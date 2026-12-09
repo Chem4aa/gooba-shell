@@ -39,8 +39,8 @@ Item {
         {name:"System",icon:"settings",pages:["Security","Advanced"]}
     ]
     readonly property var activeGroup:groups.find(g=>g.pages.indexOf(Store.section)>=0)||groups[0]
-    function selectPage(name){Store.section=name;if(name==="Devices"||name==="Sound")Store.send({op:"devices"});if(name==="Advanced")Store.send({op:"doctor"});}
-    function matches(name){return !filterText || name.toLowerCase().indexOf(filterText.toLowerCase())>=0 || Store.catalog.some(r=>r.section===name&&(r.label+" "+r.key+" "+r.description).toLowerCase().indexOf(filterText.toLowerCase())>=0);}
+    function selectPage(name){Store.section=name;if(name==="Devices"||name==="Sound")Store.send({op:"devices"});if(name==="Advanced")Store.send({op:"doctor"});if(name==="Session")Store.send({op:"greeter-status"});}
+    function matches(name){return !filterText || name.toLowerCase().indexOf(filterText.toLowerCase())>=0 || (name==="Session" && "gooba login greeter greetd dankmaterialshell dms-greeter desktop environment keyboard layout".indexOf(filterText.toLowerCase())>=0) || Store.catalog.some(r=>r.section===name&&(r.label+" "+r.key+" "+r.description).toLowerCase().indexOf(filterText.toLowerCase())>=0);}
     RowLayout {
         anchors.fill:parent; anchors.margins:20; spacing:20
         ColumnLayout {
@@ -155,6 +155,238 @@ Item {
                     Loader{active:Store.section==="Appearance";visible:active;Layout.fillWidth:true;source:"AppearanceAssets.qml"}
                     Loader{active:Store.section==="Shortcuts";visible:active;Layout.fillWidth:true;source:"Shortcuts.qml"}
                     Loader{active:Store.section==="Dock";visible:active;Layout.fillWidth:true;source:"DockSettings.qml"}
+                    // Gooba Login Greeter (greetd) management card at top of Session
+                    Tile {
+                        id: greeterCard
+                        visible: Store.section === "Session" && (root.filterText === "" || "gooba login greeter greetd dankmaterialshell dms-greeter session".indexOf(root.filterText.toLowerCase()) >= 0)
+                        Layout.fillWidth: true
+                        implicitHeight: greeterCol.implicitHeight + 28
+                        property string pendingAction: "" // "enable" | "disable" | ""
+                        border.color: pendingAction === "enable" ? "#e6aa68" : (Store.greeter.enabled ? Qt.alpha(Store.accent, 0.55) : Store.colors.border)
+
+                        ColumnLayout {
+                            id: greeterCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                Rectangle {
+                                    Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
+                                    color: Store.greeter.enabled ? Store.accent : Qt.alpha(Store.accent, 0.16)
+                                    IsleIcon {
+                                        anchors.centerIn: parent; width: 19; height: 19
+                                        name: "isle"
+                                        color: Store.greeter.enabled ? Store.colors.background : Store.accent
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    IsleText { text: "Gooba Login Greeter"; font.pixelSize: 15; font.bold: true }
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        font.pixelSize: 11
+                                        color: Store.greeter.enabled ? Store.accent : Store.muted
+                                        wrapMode: Text.WordWrap
+                                        text: Store.greeter.busy
+                                            ? "Waiting for administrator authentication…"
+                                            : Store.greeter.enabled
+                                            ? "Active default greeter · Supports desktop environment picker, keyboard layout switching, & blurred wallpaper"
+                                            : ("Currently active: " + (Store.greeter.activeGreeter || "None detected") + " · Turn on to force Gooba Greeter as default")
+                                    }
+                                }
+                                Item {
+                                    Layout.preferredWidth: 46; Layout.preferredHeight: 26
+                                    opacity: (!Store.greeter.busy && Store.greeter.greetdInstalled) ? 1 : 0.45
+                                    SlimeToggle {
+                                        anchors.centerIn: parent
+                                        visible: Store.slimeTheme
+                                        checked: !!Store.greeter.enabled
+                                    }
+                                    Rectangle {
+                                        visible: !Store.slimeTheme
+                                        anchors.centerIn: parent
+                                        width: 44; height: 24; radius: 12
+                                        color: Store.greeter.enabled ? Store.accent : Qt.alpha(Store.colors.border, 0.75)
+                                        Rectangle {
+                                            width: 18; height: 18; radius: 9; y: 3
+                                            x: Store.greeter.enabled ? 23 : 3
+                                            color: Store.greeter.enabled ? Store.colors.background : Store.ink
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: !Store.greeter.busy && Store.greeter.greetdInstalled
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (Store.greeter.enabled) {
+                                                greeterCard.pendingAction = (greeterCard.pendingAction === "disable") ? "" : "disable";
+                                            } else {
+                                                greeterCard.pendingAction = (greeterCard.pendingAction === "enable") ? "" : "enable";
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Warning & confirmation when forcing Gooba Greeter as default (replaces DankMaterialShell etc.)
+                            Rectangle {
+                                visible: greeterCard.pendingAction === "enable"
+                                Layout.fillWidth: true
+                                implicitHeight: warnCol.implicitHeight + 22
+                                radius: 12
+                                color: Qt.alpha("#e6aa68", 0.12)
+                                border.width: 1
+                                border.color: Qt.alpha("#e6aa68", 0.55)
+                                ColumnLayout {
+                                    id: warnCol
+                                    anchors.fill: parent
+                                    anchors.margins: 11
+                                    spacing: 8
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        text: "Warning: Replace default greeter"
+                                        font.bold: true
+                                        color: "#f2c185"
+                                    }
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: 12
+                                        color: Store.ink
+                                        text: "Enabling Gooba Greeter will force it as your default login screen in /etc/greetd/config.toml"
+                                            + (Store.greeter.activeGreeter && Store.greeter.activeGreeter !== "Gooba Greeter"
+                                                ? (" — replacing " + Store.greeter.activeGreeter)
+                                                : "")
+                                            + " and force-enable greetd.service (disabling any conflicting display manager). "
+                                            + "Your current /etc/greetd/config.toml will be backed up automatically so you can restore it anytime by turning this toggle off. Administrator authentication is required."
+                                    }
+                                    RowLayout {
+                                        Layout.alignment: Qt.AlignRight
+                                        spacing: 8
+                                        IsleButton {
+                                            text: "Cancel"; showText: true; subtle: true
+                                            onClicked: greeterCard.pendingAction = ""
+                                        }
+                                        IsleButton {
+                                            text: "Force & Enable Gooba Greeter"; showText: true; selected: true
+                                            enabled: !Store.greeter.busy
+                                            onClicked: {
+                                                greeterCard.pendingAction = "";
+                                                Store.send({op: "greeter-set", enabled: true, confirmed: true});
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Confirmation when turning OFF (restoring previous greeter backup)
+                            Rectangle {
+                                visible: greeterCard.pendingAction === "disable"
+                                Layout.fillWidth: true
+                                implicitHeight: disCol.implicitHeight + 22
+                                radius: 12
+                                color: Qt.alpha(Store.accent, 0.10)
+                                border.width: 1
+                                border.color: Qt.alpha(Store.accent, 0.40)
+                                ColumnLayout {
+                                    id: disCol
+                                    anchors.fill: parent
+                                    anchors.margins: 11
+                                    spacing: 8
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        text: Store.greeter.hasBackup
+                                            ? ("Restore " + (Store.greeter.backupGreeter || "previous greeter") + "?")
+                                            : "No previous greeter backup found"
+                                        font.bold: true
+                                    }
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: 12
+                                        color: Store.muted
+                                        text: Store.greeter.hasBackup
+                                            ? "Disabling Gooba Greeter will restore your backed-up /etc/greetd/config.toml. Administrator authentication is required."
+                                            : "No backed-up /etc/greetd/config.toml was found to restore automatically."
+                                    }
+                                    RowLayout {
+                                        Layout.alignment: Qt.AlignRight
+                                        spacing: 8
+                                        IsleButton {
+                                            text: "Cancel"; showText: true; subtle: true
+                                            onClicked: greeterCard.pendingAction = ""
+                                        }
+                                        IsleButton {
+                                            visible: !!Store.greeter.hasBackup
+                                            text: "Restore Previous"; showText: true; selected: true
+                                            enabled: !Store.greeter.busy
+                                            onClicked: {
+                                                greeterCard.pendingAction = "";
+                                                Store.send({op: "greeter-set", enabled: false, confirmed: true});
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Reboot-required & sync notice when greetd still holds the old greeter in memory
+                            Rectangle {
+                                visible: Store.greeter.enabled && (Store.greeter.restartRequired || Store.greeter.updateAvailable) && greeterCard.pendingAction === ""
+                                Layout.fillWidth: true
+                                implicitHeight: restartCol.implicitHeight + 20
+                                radius: 12
+                                color: Qt.alpha("#e6aa68", 0.10)
+                                border.width: 1
+                                border.color: Qt.alpha("#e6aa68", 0.48)
+                                ColumnLayout {
+                                    id: restartCol
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 6
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        font.bold: true
+                                        color: "#f2c185"
+                                        text: Store.greeter.updateAvailable
+                                            ? "Greeter update ready — apply & reboot"
+                                            : "Reboot required for greetd to switch greeters"
+                                    }
+                                    IsleText {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                        font.pixelSize: 12
+                                        color: Store.ink
+                                        text: Store.greeter.updateAvailable
+                                            ? "Newer Gooba Greeter files are ready (HyprLua fix & updated mascot). Click Apply Update, then reboot so greetd drops the old boot-time greeter from memory."
+                                            : "Gooba Greeter is set in /etc/greetd/config.toml, but the running greetd daemon started earlier with your previous greeter in memory. Logging out alone reuses that daemon — reboot to launch Gooba Greeter."
+                                    }
+                                    RowLayout {
+                                        Layout.alignment: Qt.AlignRight
+                                        spacing: 8
+                                        IsleButton {
+                                            visible: !!Store.greeter.updateAvailable
+                                            text: "Apply Update"; showText: true; selected: true
+                                            enabled: !Store.greeter.busy
+                                            onClicked: Store.send({op: "greeter-set", enabled: true, confirmed: true})
+                                        }
+                                    }
+                                }
+                            }
+
+                            IsleText {
+                                visible: !!(Store.greeter.error && Store.greeter.error !== "")
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 11
+                                color: "#f87171"
+                                text: Store.greeter.error || ""
+                            }
+                        }
+                    }
                     IsleButton{visible:Store.section==="Special workspaces";text:"Open panel";iconName:"windows";showText:true;onClicked:{Store.closeSettings();Store.open("specials")}}
                     Repeater {
                         model:Store.catalog.filter(row=>row.section===Store.section && ["appearance.theme","appearance.mainIcon","appearance.font","appearance.iconTheme","appearance.cursorTheme"].indexOf(row.key)<0 && (root.filterText==="" || (row.label+" "+row.key+" "+(row.description || "")).toLowerCase().indexOf(root.filterText.toLowerCase())>=0))

@@ -7,6 +7,11 @@ Item {
     property string monitorName: ""
     property bool expanded: Store.expanded
     property Component trayComponent: null
+    property Component trayOverflowComponent: null
+    property int trayOverflowCount: 0
+    property bool trayOverflowOpen: false
+    property real trayAnchorX: -1
+    property real trayAnchorY: -1
     property bool hoverReveal: false
     property real morph: expanded ? 1 : 0
     Behavior on morph {
@@ -31,6 +36,8 @@ Item {
     property alias surface: surface
     property alias anchorBar: anchorBar
     property alias mediaBubble: mediaBubble
+    property alias mediaHoverBridge: mediaHoverBridge
+    property alias trayBubble: trayBubble
 
     // Subtle meniscus neck pulse whenever switching between panels in Slime mode
     property real switchPulse: 0
@@ -79,7 +86,18 @@ Item {
     }
 
     // Mini media hover bubble state (Slime theme only, collapsed horizontal bar)
+    property bool mediaBarHovered: false
+    readonly property bool mediaPointerInside: mediaBarHovered || mediaBubbleHover.hovered || mediaBridgeHover.hovered
     property bool mediaBubbleHovered: false
+    onMediaPointerInsideChanged: {
+        if (mediaPointerInside) {
+            mediaHideTimer.stop();
+            if (trayOverflowOpen) trayOverflowOpen = false;
+            mediaBubbleHovered = true;
+        } else {
+            mediaHideTimer.restart();
+        }
+    }
     readonly property bool mediaBubbleOpen: slime && !expanded && !vertical && !hideBar && mediaBubbleHovered && Store.state.media && Store.state.media.title && Store.state.media.title !== "Nothing playing"
     property real mediaBubbleMorph: mediaBubbleOpen ? 1 : 0
     Behavior on mediaBubbleMorph {
@@ -89,14 +107,48 @@ Item {
             easing.overshoot: 0.8
         }
     }
-    Timer { id: mediaHideTimer; interval: 220; onTriggered: root.mediaBubbleHovered = false }
+    Timer { id: mediaHideTimer; interval: 320; onTriggered: if (!root.mediaPointerInside) root.mediaBubbleHovered = false }
 
-    onExpandedChanged: if (expanded) surface.forceActiveFocus()
+    // Overflow system tray minipanel state (Windows-style chevron flyout)
+    readonly property bool trayBubbleActive: !expanded && !hideBar && trayOverflowOpen && trayOverflowCount > 0
+    property real trayBubbleMorph: trayBubbleActive ? 1 : 0
+    Behavior on trayBubbleMorph {
+        NumberAnimation {
+            duration: Store.motion ? Math.round(Store.motion * 1.1) : 0
+            easing.type: Easing.OutBack
+            easing.overshoot: 0.72
+        }
+    }
+    onTrayOverflowCountChanged: if (trayOverflowCount <= 0) trayOverflowOpen = false
+    onTrayOverflowOpenChanged: {
+        if (trayOverflowOpen) {
+            mediaHideTimer.stop();
+            mediaBubbleHovered = false;
+            trayBubble.forceActiveFocus();
+        }
+    }
+
+    onExpandedChanged: {
+        if (expanded) {
+            trayOverflowOpen = false;
+            mediaBubbleHovered = false;
+            mediaBarHovered = false;
+            surface.forceActiveFocus();
+        }
+    }
     function along(available, size) {
         return Math.max(0, Math.min(available - size, (cfg.align === "start" ? cfg.margin : cfg.align === "end" ? available - size - cfg.margin : (available - size) / 2) + cfg.offset));
     }
 
-    MouseArea { anchors.fill: parent; visible: root.expanded; onClicked: Store.close() }
+    MouseArea {
+        anchors.fill: parent
+        z: 1
+        visible: root.expanded || root.trayOverflowOpen
+        onClicked: {
+            if (root.expanded) Store.close();
+            else root.trayOverflowOpen = false;
+        }
+    }
 
     // Persistent Slime Island bar geometry (always visible in Slime mode — never disappears!)
     readonly property real baseClosedWidth: root.vertical ? cfg.thickness : Math.min(root.width - 16, root.barLength)
@@ -116,6 +168,7 @@ Item {
         visible: root.slime && !root.hideBar
         edge: root.cfg.edge
         readonly property bool isMediaMode: !root.expanded && root.morph < 0.05 && root.mediaBubbleMorph > 0.02
+        readonly property bool isTrayMode: !root.expanded && root.morph < 0.05 && !isMediaMode && root.trayBubbleMorph > 0.02
         readonly property bool hasPanelBody: root.morph > 0.02
 
         ax: root.anchorX
@@ -125,16 +178,18 @@ Item {
         ar: Math.min(aw, ah) / 2
         anchorVisible: true
 
-        bx: isMediaMode ? mediaBubble.x : surface.x
-        by: isMediaMode ? mediaBubble.y : surface.y
-        bw: isMediaMode ? mediaBubble.width : surface.width
-        bh: isMediaMode ? mediaBubble.height : surface.height
-        br: isMediaMode ? 18 : surface.radius
-        bodyVisible: isMediaMode || hasPanelBody
+        bx: isMediaMode ? mediaBubble.x : isTrayMode ? trayBubble.x : surface.x
+        by: isMediaMode ? mediaBubble.y : isTrayMode ? trayBubble.y : surface.y
+        bw: isMediaMode ? mediaBubble.width : isTrayMode ? trayBubble.width : surface.width
+        bh: isMediaMode ? mediaBubble.height : isTrayMode ? trayBubble.height : surface.height
+        br: isMediaMode ? 18 : isTrayMode ? 18 : surface.radius
+        bodyVisible: isMediaMode || isTrayMode || hasPanelBody
 
-        neckStrength: isMediaMode ? Math.min(1, root.mediaBubbleMorph) : root.slimeMeniscusStrength
+        neckStrength: isMediaMode ? Math.min(1, root.mediaBubbleMorph) : isTrayMode ? Math.min(1, root.trayBubbleMorph) : root.slimeMeniscusStrength
         neckHalfWidth: isMediaMode
             ? 32
+            : isTrayMode
+            ? Math.min(24, Math.max(12, trayBubble.width * 0.16))
             : Math.min(76, Math.min(aw, bw) * 0.24) * (1 - 0.18 * root.switchPulse)
         glowIntensity: 1.0 + 0.25 * root.switchPulse
     }
@@ -162,10 +217,7 @@ Item {
             vertical: root.vertical
             monitorName: root.monitorName
             trayComponent: root.trayComponent
-            onMediaHoverChanged: h => {
-                if (h) { mediaHideTimer.stop(); root.mediaBubbleHovered = true; }
-                else mediaHideTimer.restart();
-            }
+            onMediaHoverChanged: h => root.mediaBarHovered = h
         }
     }
 
@@ -390,21 +442,32 @@ Item {
         }
     }
 
+    // Pointer hover bridge spanning the meniscus neck gap between anchorBar and mediaBubble
+    Item {
+        id: mediaHoverBridge
+        z: 3
+        visible: root.mediaBubbleMorph > 0.02
+        x: mediaBubble.x
+        y: root.cfg.edge === "bottom" ? (mediaBubble.y + mediaBubble.height - 2) : (root.anchorY + root.baseClosedHeight - 2)
+        width: mediaBubble.width
+        height: 18
+        HoverHandler { id: mediaBridgeHover }
+    }
+
     // Mini Media Hover Bubble (blooms below collapsed bar via SlimeMeniscus in Slime theme)
     Item {
         id: mediaBubble
-        z: 3
+        z: 4
         visible: root.mediaBubbleMorph > 0.02
         opacity: Math.max(0, Math.min(1, (root.mediaBubbleMorph - 0.2) / 0.6))
         width: 280 * Math.max(0.2, root.mediaBubbleMorph)
         height: 82 * Math.max(0.2, root.mediaBubbleMorph)
         x: Math.max(12, Math.min(root.width - width - 12, root.anchorX + root.baseClosedWidth * 0.5 - width * 0.5))
         y: root.cfg.edge === "bottom" ? root.anchorY - height - 14 : root.anchorY + root.baseClosedHeight + 14
+        HoverHandler { id: mediaBubbleHover }
         MouseArea {
             anchors.fill: parent
-            hoverEnabled: true
-            onEntered: { mediaHideTimer.stop(); root.mediaBubbleHovered = true; }
-            onExited: mediaHideTimer.restart()
+            cursorShape: Qt.PointingHandCursor
             onClicked: Store.open("home", root.monitorName)
         }
         RowLayout {
@@ -427,6 +490,52 @@ Item {
                     IsleButton { iconName: "next"; iconSize: 14; implicitWidth: 28; implicitHeight: 24; subtle: true; onClicked: Store.send({op: "media", value: "next"}) }
                 }
             }
+        }
+    }
+
+    // Overflow System Tray Minipanel (Windows-style flyout; melts via SlimeMeniscus in Slime theme)
+    Item {
+        id: trayBubble
+        z: 4
+        visible: root.trayBubbleMorph > 0.02
+        opacity: Math.max(0, Math.min(1, (root.trayBubbleMorph - 0.18) / 0.62))
+        readonly property int cols: Math.min(4, Math.max(1, root.trayOverflowCount))
+        readonly property int rows: Math.ceil(Math.max(1, root.trayOverflowCount) / cols)
+        readonly property real targetW: Math.max(88, cols * 38 + (cols - 1) * 6 + 22)
+        readonly property real targetH: Math.max(58, rows * 38 + (rows - 1) * 6 + 22)
+        width: targetW * Math.max(0.2, root.trayBubbleMorph)
+        height: targetH * Math.max(0.2, root.trayBubbleMorph)
+        readonly property real desiredX: (root.trayAnchorX > 0 ? root.trayAnchorX : (root.anchorX + root.baseClosedWidth - targetW * 0.5)) - width * 0.5
+        readonly property real alignedX: (root.slime && width <= root.baseClosedWidth)
+            ? Math.max(root.anchorX, Math.min(root.anchorX + root.baseClosedWidth - width, desiredX))
+            : desiredX
+        x: root.vertical
+            ? (root.cfg.edge === "right" ? root.anchorX - width - 14 : root.anchorX + root.baseClosedWidth + 14)
+            : Math.max(12, Math.min(root.width - width - 12, alignedX))
+        y: root.vertical
+            ? Math.max(12, Math.min(root.height - height - 12, (root.trayAnchorY > 0 ? root.trayAnchorY : (root.anchorY + root.baseClosedHeight - targetH * 0.5)) - height * 0.5))
+            : (root.cfg.edge === "bottom" ? root.anchorY - height - 14 : root.anchorY + root.baseClosedHeight + 14)
+        Keys.onEscapePressed: root.trayOverflowOpen = false
+
+        // Legacy fallback card chrome (in Slime mode, SlimeMeniscus paints the unified glass + meniscus)
+        Rectangle {
+            visible: !root.slime
+            anchors.fill: parent
+            radius: 16
+            color: Qt.alpha(Store.colors.background, Store.surfaceAlpha)
+            border.width: Store.config.appearance.border ? 1 : 0
+            border.color: Store.colors.border
+        }
+
+        // Prevent clicks on empty minipanel padding from falling through to the dismiss backdrop
+        MouseArea { anchors.fill: parent }
+
+        Loader {
+            anchors.fill: parent
+            anchors.margins: 11
+            visible: root.trayBubbleMorph > 0.5
+            active: root.trayBubbleMorph > 0.02
+            sourceComponent: root.trayOverflowComponent
         }
     }
 

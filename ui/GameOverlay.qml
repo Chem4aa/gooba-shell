@@ -39,7 +39,7 @@ PanelWindow {
   br:capture.surface.radius
   neckStrength:Math.min(1,root.phase*1.25)
   neckHalfWidth:52
-  surfaceOpacity:0.95
+  surfaceOpacity:Store.surfaceAlpha
   glowIntensity:1.1
  }
 
@@ -49,7 +49,7 @@ PanelWindow {
   width:Store.slimeTheme?Math.min(parent.width-48,700):Math.min(parent.width-48,1120)
   height:captureContents.implicitHeight+32
   cornerRadius:Store.slimeTheme?26:20
-  color:topMeniscus.visible?"transparent":Qt.alpha(Store.colors.background,.97)
+  color:topMeniscus.visible?"transparent":Qt.alpha(Store.colors.background,Store.surfaceAlpha)
   hideBorder:topMeniscus.visible
   MouseArea{anchors.fill:parent}
   CaptureBar{id:captureContents;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:16}
@@ -59,7 +59,7 @@ PanelWindow {
   anchors.left:parent.left;anchors.leftMargin:24;anchors.top:capture.bottom;anchors.topMargin:18
   width:Math.min(Store.slimeTheme?360:340,parent.width*.28);height:Math.min(650,parent.height-capture.height-80)
   cornerRadius:Store.slimeTheme?24:20
-  color:Qt.alpha(Store.colors.background,Store.slimeTheme?.94:.97)
+  color:Qt.alpha(Store.colors.background,Store.surfaceAlpha)
   MouseArea{anchors.fill:parent}
   ColumnLayout{anchors.fill:parent;anchors.margins:18;spacing:12
    RowLayout{Layout.fillWidth:true;spacing:8
@@ -74,7 +74,7 @@ PanelWindow {
   anchors.right:parent.right;anchors.rightMargin:24;anchors.top:capture.bottom;anchors.topMargin:18
   width:Math.min(Store.slimeTheme?310:300,parent.width*.27);height:Math.min(420,parent.height-capture.height-80)
   cornerRadius:Store.slimeTheme?24:20
-  color:Qt.alpha(Store.colors.background,Store.slimeTheme?.94:.97)
+  color:Qt.alpha(Store.colors.background,Store.surfaceAlpha)
   MouseArea{anchors.fill:parent}
   SocialPanel{anchors.fill:parent;anchors.margins:18}
  }

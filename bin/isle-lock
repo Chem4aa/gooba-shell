@@ -1,21 +1,49 @@
 #!/usr/bin/env python3
 """Manual lock or an automatic lock guarded by the latest saved preference."""
 import fcntl
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
-root=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(root/'backend'))
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'backend'))
 from core import Config
-from profile_theme import write_lock
-if '--automatic' in sys.argv:
-    config=Config(Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell/settings.json')
-    if config.data['session']['lockMinutes']<=0:sys.exit(0)
-with (Path(os.environ['XDG_RUNTIME_DIR'])/'obsidian-isle-lock').open('a') as lock:
-    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    except BlockingIOError:sys.exit(0)
-    ctl=str(root/'bin/islectl')
-    subprocess.run([ctl,'locked','true'],check=False)
-    try:subprocess.run(['hyprlock','-c',str(write_lock(Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shell'))],check=True)
-    finally:subprocess.run([ctl,'locked','false'],check=False)
+from profile_theme import write_lock, sync_auth_assets
+
+config_dir = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'gooba-shell'
+config = Config(config_dir / 'settings.json')
+if '--automatic' in sys.argv and config.data['session']['lockMinutes'] <= 0:
+    sys.exit(0)
+
+def focused_monitor():
+    try:
+        out = subprocess.check_output(['hyprctl', '-j', 'monitors'], text=True, timeout=2)
+        for m in json.loads(out):
+            if m.get('focused'):
+                return m.get('name', '')
+    except Exception:
+        pass
+    return ''
+
+with (Path(os.environ['XDG_RUNTIME_DIR']) / 'obsidian-isle-lock').open('a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(0)
+    ctl = str(root / 'bin/islectl')
+    subprocess.run([ctl, 'locked', 'true'], check=False)
+    try:
+        sync_auth_assets(config_dir, focused_monitor=focused_monitor())
+        use_slime = config.data.get('appearance', {}).get('theme', 'slime') == 'slime'
+        lock_qml = root / 'lockscreen/shell.qml'
+        if use_slime and lock_qml.is_file() and shutil.which('quickshell'):
+            res = subprocess.run(['quickshell', '-p', str(lock_qml)], check=False)
+            if res.returncode != 0 and shutil.which('hyprlock'):
+                subprocess.run(['hyprlock', '-c', str(write_lock(config_dir))], check=True)
+        else:
+            subprocess.run(['hyprlock', '-c', str(write_lock(config_dir))], check=True)
+    finally:
+        subprocess.run([ctl, 'locked', 'false'], check=False)

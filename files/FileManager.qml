@@ -67,7 +67,7 @@ Rectangle {
   if(msg.usage&&msg.id===usageId)usageData=msg.usage;
   if(msg.clipboard){let destination=pasteTargets[msg.id];if(destination)operate(msg.clipboard.cut?'move':'copy',msg.clipboard.sources,destination);}
   if(msg.openWith){openApps=msg.openWith;openWith.open();}
-  if(msg.job){let j=Object.assign({},jobs);j[msg.job.id]=msg.job;jobs=j;if(msg.job.finished){notice=msg.job.error||'Completed '+msg.job.action+' · '+msg.job.count+' items';leftPane.load(true);if(split)rightPane.load(true);send({op:'disks'});}}
+  if(msg.job){let j=Object.assign({},jobs);j[msg.job.id]=msg.job;jobs=j;if(msg.job.finished){notice=msg.job.error||(msg.job.action==='empty-trash'?(msg.job.count?('Emptied Trash · '+msg.job.count+' items'):'Trash is already empty'):('Completed '+msg.job.action+' · '+msg.job.count+' items'));leftPane.load(true);if(split)rightPane.load(true);send({op:'disks'});}}
   if(msg.notice)notice=msg.notice;
   if(msg.error){notice=msg.error;for(let p of [leftPane,rightPane])if(p.requestId===msg.id){p.loading=false;p.error=msg.error;p.rows=[];}if(msg.id===usageId&&usageData)usageData=Object.assign({},usageData,{scanning:false});}
  }
@@ -95,9 +95,11 @@ Rectangle {
  }
  function showPreview(row){preview=row;if(previewVisible)previewId=send({op:'preview',uri:row.uri});}
  function operate(action,sources,destination,name){let id=send({op:'operation',action:action,sources:sources||[],destination:destination||'',name:name||''});let j=Object.assign({},jobs);j[id]={id:id,action:action,finished:false};jobs=j;}
- function ask(action){dialogAction=action;dialogSources=activePane.selected.slice();dialogDestination=activePane.uri;nameField.text=action==='rename'&&dialogSources.length?activePane.rows.find(r=>r.uri===dialogSources[0]).name:action==='compress'?'Archive.zip':action==='extract'?'Extracted':'';dialog.open();if(action!=='trash')nameField.forceActiveFocus();}
+ function ask(action){dialogAction=action;dialogSources=activePane.selected.slice();dialogDestination=activePane.uri;nameField.text=action==='rename'&&dialogSources.length?activePane.rows.find(r=>r.uri===dialogSources[0]).name:action==='compress'?'Archive.zip':action==='extract'?'Extracted':'';dialog.open();if(action!=='trash'&&action!=='empty-trash')nameField.forceActiveFocus();}
+ function askEmptyTrash(){dialogAction='empty-trash';dialogSources=[];dialogDestination='trash:///';nameField.text='';dialog.open();}
  function acceptDialog(){
   if(dialogAction==='transfer'){operate(moveChoice.checked?'move':'copy',dialogSources,dialogDestination);}
+  else if(dialogAction==='empty-trash'){operate('empty-trash',[],'trash:///');}
   else operate(dialogAction,dialogSources,dialogDestination,nameField.text);
   dialog.close();
  }
@@ -127,9 +129,10 @@ Rectangle {
  function copy(cut){if(activePane.selected.length)send({op:'clipboard',sources:activePane.selected,cut:cut});}
  function paste(targetUri){let id=send({op:'paste'}),t=Object.assign({},pasteTargets);t[id]=targetUri||activePane.uri;pasteTargets=t;}
  function bookmark(row){let uri=row?row.uri:activePane.uri,a=bookmarks.slice(),i=a.findIndex(b=>b.uri===uri);if(i>=0)a.splice(i,1);else a.push({uri:uri,name:row?row.name:decodeURIComponent(uri.replace(/\/$/,'').split('/').pop())||'/'});bookmarks=a;save();}
- function openContextMenu(point){menu.x=Math.max(8,Math.min(point.x,root.width-menu.width-8));menu.y=Math.max(8,point.y);menu.open();}
+ function openContextMenu(point){menu.targetX=point.x;menu.targetY=point.y;menu.x=Math.max(8,Math.min(point.x,root.width-menu.width-8));menu.y=Math.max(8,point.y);menu.open();}
  function showMenu(point,row){contextRow=row||selectedRow();openContextMenu(point);}
  function showBlankMenu(point){contextRow=null;openContextMenu(point);}
+ function showTrashMenu(point){trashMenu.targetX=point.x;trashMenu.targetY=point.y;trashMenu.x=Math.max(8,Math.min(point.x,root.width-trashMenu.width-8));trashMenu.y=Math.max(8,point.y);trashMenu.open();}
  function extensionOf(name){if(!name)return '';if(name.startsWith('.')&&name.indexOf('.',1)<0)return '';let i=name.lastIndexOf('.');return i>0?name.slice(i).toLowerCase():'';}
  function globToRegex(pat){return new RegExp('^'+pat.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$','i');}
  function matchesPickerFilter(row){
@@ -185,6 +188,10 @@ Rectangle {
   }
  }
  function selectedRow(){return activePane.rows.find(r=>r.uri===activePane.selected[0]);}
+ function isImageRow(row){return !!row && !row.directory && ((!!row.mime && row.mime.indexOf('image/')===0) || /\.(png|jpe?g|webp|gif|bmp|tiff?|avif|heic|heif|svg|ico|jxl|tga|qoi|ppm|pgm|pbm)$/i.test(row.name||''));}
+ function copyNames(row){let srcs=activePane.selected.length>0?activePane.selected:(row?[row.uri]:[]);if(srcs.length)send({op:'copy-name',sources:srcs});}
+ function copyPaths(row){let srcs=activePane.selected.length>0?activePane.selected:(row?[row.uri]:[activePane.uri]);if(srcs.length)send({op:'copy-path',sources:srcs});}
+ function copyImage(row){let target=row||selectedRow();if(isImageRow(target))send({op:'copy-image',uri:target.uri});}
  function toggleSplit(){split=!split;if(split&&!rightPane.tabs.length)rightPane.newTab(leftPane.uri);if(!split)activePane=leftPane;}
  ColumnLayout {
   anchors.fill:parent;anchors.margins:18;spacing:12
@@ -221,8 +228,13 @@ Rectangle {
     ColumnLayout{width:placesScroll.availableWidth;spacing:5
      IsleText{text:'PLACES';color:Store.muted;font.pixelSize:10;font.bold:true;Layout.bottomMargin:6}
      Repeater{model:root.places
-      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:modelData.uri==='trash:///'?'trash':modelData.uri===root.home?'home':modelData.uri==='file:///'?'disk':'folder';showText:true;alignLeft:true;subtle:!placeDrop.containsDrag;selected:root.activePane.uri===modelData.uri||placeDrop.containsDrag;hint:modelData.uri;onClicked:root.activePane.navigate(modelData.uri)
+      IsleButton{required property var modelData;Layout.fillWidth:true;text:modelData.name;iconName:modelData.uri==='trash:///'?'trash':modelData.uri===root.home?'home':modelData.uri==='file:///'?'disk':'folder';showText:true;alignLeft:true;subtle:!placeDrop.containsDrag;selected:root.activePane.uri===modelData.uri||placeDrop.containsDrag;hint:modelData.uri==='trash:///'?'Trash · Right-click for options':modelData.uri;onClicked:root.activePane.navigate(modelData.uri)
        DropArea{id:placeDrop;anchors.fill:parent;onEntered:drag=>{drag.accepted=drag.hasUrls||root.draggingUris.length>0;};onDropped:drop=>{if(root.moveDropped(root.extractDropUris(drop),modelData.uri))drop.accept(Qt.MoveAction);}}
+       MouseArea{
+        id:trashRightMouse
+        anchors.fill:parent;acceptedButtons:Qt.RightButton;visible:modelData.uri==='trash:///'
+        onClicked:mouse=>{let pt=trashRightMouse.mapToItem(root,mouse.x,mouse.y);root.showTrashMenu(pt);}
+       }
       }
      }
      RowLayout{visible:root.disks.length>0;Layout.fillWidth:true;Layout.topMargin:14;Layout.bottomMargin:4
@@ -339,32 +351,124 @@ Rectangle {
  }
  Popup {
   id:menu;width:215;padding:8
-  onAboutToShow:y=Math.max(8,Math.min(y,root.height-implicitHeight-8))
+  property real targetX:0
+  property real targetY:0
+  onAboutToShow:{
+   let h=implicitHeight||(contentItem?contentItem.implicitHeight+topPadding+bottomPadding:240);
+   x=Math.max(8,Math.min(targetX,root.width-width-8));
+   y=Math.max(8,Math.min(targetY,root.height-h-8));
+  }
   background:Rectangle{radius:12;color:Store.colors.background;border.color:Store.colors.border}
   contentItem:ColumnLayout{spacing:4
-   Repeater{model:root.contextRow?[['Open','folder'],['Open with…','modules'],['Open in new tab','plus'],['Copy','copy'],['Cut','cut'],['Paste into folder','paste'],['Rename','edit'],['Move to Trash','trash'],['Restore from Trash','reboot'],['Add to Places','star'],['Properties','info']]:[]
-    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:index===9&&root.contextRow&&root.bookmarks.some(b=>b.uri===root.contextRow.uri)?"Remove from Places":modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:(index!==5||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')))&&(index!==8||root.activePane.uri.startsWith('trash:'))&&(index!==9||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')));enabled:!!root.contextRow&&(index!==1||!root.contextRow.directory)&&(index!==2||root.contextRow.directory)
-     onClicked:{menu.close();let row=root.contextRow;if(index===0)root.activePane.open(row);else if(index===1){root.openUri=row.uri;root.openExt=root.extensionOf(row.name);root.send({op:'open-with-list',uri:row.uri});}else if(index===2){if(row.directory)root.activePane.newTab(row.uri);}else if(index===3)root.copy(false);else if(index===4)root.copy(true);else if(index===5)root.paste(row.uri);else if(index===6)root.ask('rename');else if(index===7)root.ask('trash');else if(index===8)root.operate('restore',root.activePane.selected);else if(index===9)root.bookmark(row);else root.openProperties(row,null);}
+   Repeater{
+    model:root.contextRow?[
+     {id:'open',label:'Open',icon:'folder'},
+     {id:'open-with',label:'Open with…',icon:'modules'},
+     {id:'new-tab',label:'Open in new tab',icon:'plus'},
+     {id:'copy',label:'Copy',icon:'copy'},
+     {id:'cut',label:'Cut',icon:'cut'},
+     {id:'copy-name',label:'Copy name',icon:'file'},
+     {id:'copy-path',label:'Copy path',icon:'file'},
+     {id:'copy-image',label:'Copy image',icon:'wallpaper'},
+     {id:'paste-into',label:'Paste into folder',icon:'paste'},
+     {id:'rename',label:'Rename',icon:'edit'},
+     {id:'trash',label:'Move to Trash',icon:'trash'},
+     {id:'restore',label:'Restore from Trash',icon:'reboot'},
+     {id:'places',label:'Add to Places',icon:'star'},
+     {id:'props',label:'Properties',icon:'info'}
+    ]:[]
+    IsleButton{
+     required property var modelData
+     Layout.fillWidth:true
+     text:modelData.id==='places'&&root.contextRow&&root.bookmarks.some(b=>b.uri===root.contextRow.uri)?'Remove from Places':modelData.label
+     iconName:modelData.icon;showText:true;alignLeft:true;subtle:true
+     visible:(modelData.id!=='copy-image'||root.isImageRow(root.contextRow))
+          &&(modelData.id!=='paste-into'||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')))
+          &&(modelData.id!=='restore'||root.activePane.uri.startsWith('trash:'))
+          &&(modelData.id!=='places'||(!!root.contextRow&&root.contextRow.directory&&!root.contextRow.uri.startsWith('trash:')))
+     enabled:!!root.contextRow&&(modelData.id!=='open-with'||!root.contextRow.directory)&&(modelData.id!=='new-tab'||root.contextRow.directory)
+     onClicked:{
+      menu.close();let row=root.contextRow;let act=modelData.id;
+      if(act==='open')root.activePane.open(row);
+      else if(act==='open-with'){root.openUri=row.uri;root.openExt=root.extensionOf(row.name);root.send({op:'open-with-list',uri:row.uri});}
+      else if(act==='new-tab'){if(row.directory)root.activePane.newTab(row.uri);}
+      else if(act==='copy')root.copy(false);
+      else if(act==='cut')root.copy(true);
+      else if(act==='copy-name')root.copyNames(row);
+      else if(act==='copy-path')root.copyPaths(row);
+      else if(act==='copy-image')root.copyImage(row);
+      else if(act==='paste-into')root.paste(row.uri);
+      else if(act==='rename')root.ask('rename');
+      else if(act==='trash')root.ask('trash');
+      else if(act==='restore')root.operate('restore',root.activePane.selected);
+      else if(act==='places')root.bookmark(row);
+      else root.openProperties(row,null);
+     }
     }
    }
-   Repeater{model:root.contextRow?[]:[['Paste','paste'],['New folder','plus'],['New file','file'],['Open terminal here','terminal'],['Refresh','reboot'],['Select all','modules'],['Add to Places','star'],['Properties','info']]
-    IsleButton{required property var modelData;required property int index;Layout.fillWidth:true;text:index===6&&root.bookmarks.some(b=>b.uri===root.activePane.uri)?"Remove from Places":modelData[0];iconName:modelData[1];showText:true;alignLeft:true;subtle:true;visible:index!==6||!root.activePane.uri.startsWith('trash:')
-     onClicked:{menu.close();if(index===0)root.paste();else if(index===1)root.ask('mkdir');else if(index===2)root.ask('new-file');else if(index===3)root.send({op:'terminal',uri:root.activePane.uri});else if(index===4)root.activePane.load(true);else if(index===5)root.activePane.selectAll();else if(index===6)root.bookmark();else root.openProperties(null,null);}
+   Repeater{
+    model:root.contextRow?[]:[
+     {id:'paste',label:'Paste',icon:'paste'},
+     {id:'mkdir',label:'New folder',icon:'plus'},
+     {id:'new-file',label:'New file',icon:'file'},
+     {id:'copy-dir-path',label:'Copy folder path',icon:'copy'},
+     {id:'terminal',label:'Open terminal here',icon:'terminal'},
+     {id:'refresh',label:'Refresh',icon:'reboot'},
+     {id:'select-all',label:'Select all',icon:'modules'},
+     {id:'empty-trash',label:'Empty Trash',icon:'trash'},
+     {id:'places',label:'Add to Places',icon:'star'},
+     {id:'props',label:'Properties',icon:'info'}
+    ]
+    IsleButton{
+     required property var modelData
+     Layout.fillWidth:true
+     text:modelData.id==='places'&&root.bookmarks.some(b=>b.uri===root.activePane.uri)?'Remove from Places':modelData.label
+     iconName:modelData.icon;showText:true;alignLeft:true;subtle:true
+     visible:(modelData.id!=='empty-trash'||root.activePane.uri.startsWith('trash:'))&&(modelData.id!=='places'||!root.activePane.uri.startsWith('trash:'))
+     onClicked:{
+      menu.close();let act=modelData.id;
+      if(act==='paste')root.paste();
+      else if(act==='mkdir')root.ask('mkdir');
+      else if(act==='new-file')root.ask('new-file');
+      else if(act==='copy-dir-path')root.send({op:'copy-path',sources:[root.activePane.uri]});
+      else if(act==='terminal')root.send({op:'terminal',uri:root.activePane.uri});
+      else if(act==='refresh')root.activePane.load(true);
+      else if(act==='select-all')root.activePane.selectAll();
+      else if(act==='empty-trash')root.askEmptyTrash();
+      else if(act==='places')root.bookmark();
+      else root.openProperties(null,null);
+     }
     }
    }
+  }
+ }
+ Popup {
+  id:trashMenu;width:205;padding:8
+  property real targetX:0
+  property real targetY:0
+  onAboutToShow:{
+   let h=implicitHeight||(contentItem?contentItem.implicitHeight+topPadding+bottomPadding:140);
+   x=Math.max(8,Math.min(targetX,root.width-width-8));
+   y=Math.max(8,Math.min(targetY,root.height-h-8));
+  }
+  background:Rectangle{radius:12;color:Store.colors.background;border.color:Store.colors.border}
+  contentItem:ColumnLayout{spacing:4
+   IsleButton{Layout.fillWidth:true;text:'Open';iconName:'folder';showText:true;alignLeft:true;subtle:true;onClicked:{trashMenu.close();root.activePane.navigate('trash:///');}}
+   IsleButton{Layout.fillWidth:true;text:'Empty Trash';iconName:'trash';showText:true;alignLeft:true;subtle:true;onClicked:{trashMenu.close();root.askEmptyTrash();}}
+   IsleButton{Layout.fillWidth:true;text:'Properties';iconName:'info';showText:true;alignLeft:true;subtle:true;onClicked:{trashMenu.close();root.openProperties({uri:'trash:///',name:'Trash',directory:true,path:'trash:///'},null);}}
   }
  }
  Popup {
   id:dialog;anchors.centerIn:parent;width:Math.min(460,root.width-40);padding:22;modal:true;focus:true
   background:Rectangle{radius:18;color:Store.colors.background;border.color:Store.accent}
   contentItem:ColumnLayout{spacing:16
-   IsleText{text:root.dialogAction==='mkdir'?'New folder':root.dialogAction==='new-file'?'New file':root.dialogAction==='rename'?'Rename':root.dialogAction==='compress'?'Create ZIP archive':root.dialogAction==='extract'?'Extract archive':root.dialogAction==='transfer'?'Transfer files':'Move to Trash?';font.pixelSize:22;font.bold:true}
-   IsleText{Layout.fillWidth:true;wrapMode:Text.WordWrap;color:Store.muted;text:root.dialogAction==='trash'?root.dialogSources.length+' selected items will move to Trash. They can be restored from the sidebar.':root.dialogAction==='transfer'?'Transfer '+root.dialogSources.length+' items to '+decodeURIComponent(root.dialogDestination):'Existing files will never be overwritten.'}
+   IsleText{text:root.dialogAction==='mkdir'?'New folder':root.dialogAction==='new-file'?'New file':root.dialogAction==='rename'?'Rename':root.dialogAction==='compress'?'Create ZIP archive':root.dialogAction==='extract'?'Extract archive':root.dialogAction==='transfer'?'Transfer files':root.dialogAction==='empty-trash'?'Empty Trash?':'Move to Trash?';font.pixelSize:22;font.bold:true}
+   IsleText{Layout.fillWidth:true;wrapMode:Text.WordWrap;color:Store.muted;text:root.dialogAction==='empty-trash'?'All items in Trash will be permanently deleted. This cannot be undone.':root.dialogAction==='trash'?root.dialogSources.length+' selected items will move to Trash. They can be restored from the sidebar.':root.dialogAction==='transfer'?'Transfer '+root.dialogSources.length+' items to '+decodeURIComponent(root.dialogDestination):'Existing files will never be overwritten.'}
    Field{id:nameField;Layout.fillWidth:true;visible:['mkdir','new-file','rename','compress','extract'].indexOf(root.dialogAction)>=0;placeholderText:'Name';onAccepted:if(text)root.acceptDialog()}
    CheckBox{id:moveChoice;visible:root.dialogAction==='transfer';text:'Move instead of copy';palette.windowText:Store.ink;palette.buttonText:Store.ink}
    RowLayout{Layout.alignment:Qt.AlignRight
     IsleButton{text:'Cancel';showText:true;onClicked:dialog.close()}
-    IsleButton{text:root.dialogAction==='trash'?'Move to Trash':'Confirm';showText:true;selected:true;enabled:!nameField.visible||nameField.text.length>0;onClicked:root.acceptDialog()}
+    IsleButton{text:root.dialogAction==='empty-trash'?'Empty Trash':root.dialogAction==='trash'?'Move to Trash':'Confirm';showText:true;selected:true;enabled:!nameField.visible||nameField.text.length>0;onClicked:root.acceptDialog()}
    }
   }
  }
@@ -425,6 +529,7 @@ Rectangle {
  Shortcut{sequence:'Ctrl+Shift+N';onActivated:root.ask('mkdir')}
  Shortcut{sequence:'Ctrl+A';enabled:root.activePane.activeFocus;onActivated:root.activePane.selectAll()}
  Shortcut{sequence:'Ctrl+C';enabled:root.activePane.activeFocus;onActivated:root.copy(false)}
+ Shortcut{sequence:'Ctrl+Shift+C';enabled:root.activePane.activeFocus;onActivated:root.copyPaths(root.selectedRow())}
  Shortcut{sequence:'Ctrl+X';enabled:root.activePane.activeFocus;onActivated:root.copy(true)}
  Shortcut{sequence:'Ctrl+V';enabled:root.activePane.activeFocus;onActivated:root.paste()}
  Shortcut{sequence:'Delete';enabled:root.activePane.activeFocus&&root.activePane.selected.length>0;onActivated:root.ask('trash')}

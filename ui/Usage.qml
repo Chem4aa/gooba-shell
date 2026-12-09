@@ -6,7 +6,7 @@ ColumnLayout {
     id: root
     spacing: 10
     readonly property var snapshot: Store.usage
-    function percent(n) { return typeof n === "number" ? (Store.slimeTheme ? Math.round(n) + "%" : n.toFixed(1) + "%") : "Unavailable"; }
+    function percent(n) { return typeof n === "number" ? n.toFixed(1) + "%" : "Unavailable"; }
     function bytes(n) { return typeof n === "number" ? (n / 1073741824).toFixed(1) + " GB" : "—"; }
     Component.onCompleted: Store.send({op: "usage"})
     Timer { interval: 1000; running: Store.expanded && Store.panel === "usage"; repeat: true; onTriggered: Store.send({op: "usage"}) }
@@ -57,9 +57,9 @@ ColumnLayout {
                 delegate: Tile {
                     required property var modelData
                     Layout.fillWidth: true
-                    implicitHeight: Store.slimeTheme ? 104 : (modelData.metric === "cpu" ? 190 : 174)
+                    implicitHeight: Store.slimeTheme ? 116 : (modelData.metric === "cpu" ? 190 : 174)
 
-                    // ---- SLIME LAYOUT: Clean 2-column split matching mockup (Left stats, Right glowing spline / liquid wave) ----
+                    // ---- SLIME LAYOUT: Clean 2-column split (Left live stats, Right precision liquid tank) ----
                     RowLayout {
                         visible: Store.slimeTheme
                         anchors.fill: parent
@@ -71,9 +71,9 @@ ColumnLayout {
 
                         ColumnLayout {
                             Layout.fillWidth: false
-                            Layout.preferredWidth: 128
-                            Layout.minimumWidth: 120
-                            Layout.maximumWidth: 136
+                            Layout.preferredWidth: 132
+                            Layout.minimumWidth: 122
+                            Layout.maximumWidth: 140
                             Layout.fillHeight: true
                             spacing: 2
                             RowLayout {
@@ -81,8 +81,8 @@ ColumnLayout {
                                 IsleIcon { name: modelData.icon; Layout.preferredWidth: 15; Layout.preferredHeight: 15; color: Store.accent }
                                 IsleText { text: modelData.title; font.pixelSize: 12; font.bold: true; color: Store.muted; elide: Text.ElideRight }
                             }
-                            IsleText { text: root.percent(modelData.value); font.pixelSize: 28; font.bold: true; color: Store.ink }
-                            IsleText { text: modelData.shortDetail; font.pixelSize: 11; color: Store.muted; Layout.maximumWidth: 128; elide: Text.ElideRight }
+                            IsleText { text: root.percent(modelData.value); font.pixelSize: 25; font.bold: true; color: Store.ink }
+                            IsleText { text: modelData.shortDetail; font.pixelSize: 11; color: Store.muted; Layout.maximumWidth: 132; elide: Text.ElideRight }
                         }
 
                         UsageGraph {
@@ -92,7 +92,7 @@ ColumnLayout {
                             samples: root.snapshot.history || []
                             metric: modelData.metric || ""
                             gpu: modelData.gpu || ""
-                            liquidWave: modelData.metric === "memory"
+                            liquidWave: true
                             currentValue: typeof modelData.value === "number" ? modelData.value : -1
                         }
                     }

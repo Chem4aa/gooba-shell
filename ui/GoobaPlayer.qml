@@ -35,6 +35,16 @@ Rectangle {
    if(m.queue.length){if(m.append){items=items.concat(m.queue).slice(0,1000);if(current<0)select(0);}else{decoder.stop();items=m.queue;select(0);}}
    notice=(m.errors||[]).join("\n");
   }
+  if(m.decodedPhoto && m.decodedPhoto.uri){
+   let next=items.slice();
+   for(let i=0;i<next.length;i++){
+    if((next[i].sourceUri||next[i].uri)===m.decodedPhoto.sourceUri || next[i].uri===m.decodedPhoto.sourceUri){
+     next[i]=Object.assign({},next[i],{uri:m.decodedPhoto.uri,decoded:true});
+    }
+   }
+   items=next;
+   notice="";
+  }
   if(m.control)control(m.control,m.value);
  }
  function select(index,play=true){
@@ -85,7 +95,13 @@ Rectangle {
   onPlaybackStateChanged:Qt.callLater(root.publish)
   onMediaStatusChanged:if(mediaStatus===MediaPlayer.EndOfMedia)Qt.callLater(()=>root.advance(1,true))
  }
- FileDialog{id:openFiles;title:"Open media";fileMode:FileDialog.OpenFiles;nameFilters:["Media (*.mp4 *.mkv *.webm *.mov *.avi *.m4v *.mpeg *.mpg *.ts *.ogv *.mp3 *.flac *.wav *.ogg *.opus *.m4a *.aac *.aiff *.wma *.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tif *.tiff *.svg)","All files (*)"];property bool appendQueue:false;onAccepted:root.command({op:"open",files:selectedFiles.map(v=>v.toString()),append:appendQueue})}
+ FileDialog{id:openFiles;title:"Open media";fileMode:FileDialog.OpenFiles;nameFilters:[
+  "All media (*.png *.jpg *.jpeg *.webp *.avif *.heic *.heif *.bmp *.gif *.apng *.tif *.tiff *.svg *.ico *.jxl *.tga *.qoi *.mp4 *.mkv *.webm *.mov *.avi *.m4v *.mpeg *.mpg *.ts *.m2ts *.ogv *.flv *.wmv *.3gp *.mp3 *.flac *.wav *.ogg *.oga *.opus *.m4a *.aac *.aiff *.wma *.alac *.ape *.wv *.mka)",
+  "Images (*.png *.jpg *.jpeg *.jpe *.jfif *.webp *.avif *.heic *.heif *.bmp *.gif *.apng *.tif *.tiff *.svg *.ico *.jxl *.tga *.qoi *.ppm *.pgm *.pbm *.psd)",
+  "Videos (*.mp4 *.mkv *.webm *.mov *.avi *.m4v *.mpeg *.mpg *.ts *.m2ts *.mts *.ogv *.flv *.wmv *.3gp *.vob)",
+  "Audio (*.mp3 *.flac *.wav *.ogg *.oga *.opus *.m4a *.aac *.aiff *.aif *.wma *.alac *.ape *.wv *.mka *.mid *.midi)",
+  "All files (*)"
+ ];property bool appendQueue:false;onAccepted:root.command({op:"open",files:selectedFiles.map(v=>v.toString()),append:appendQueue})}
  FolderDialog{id:openFolder;title:"Open a media folder";onAccepted:root.command({op:"folder",path:selectedFolder.toString()})}
  DropArea{anchors.fill:parent;onDropped:drop=>{if(drop.hasUrls){root.command({op:"open",files:drop.urls.map(v=>v.toString()),append:false});drop.acceptProposedAction();}}}
  Shortcut{sequence:"Ctrl+O";onActivated:{openFiles.appendQueue=false;openFiles.open();}}
@@ -122,8 +138,25 @@ Rectangle {
       readonly property bool sideways:root.angle%180!==0
       readonly property real fit:Math.min(photoView.width/Math.max(1,sideways?photo.implicitHeight:photo.implicitWidth),photoView.height/Math.max(1,sideways?photo.implicitWidth:photo.implicitHeight))
       width:sideways?photo.height:photo.width;height:sideways?photo.width:photo.height
-      Image{id:photo;anchors.centerIn:parent;source:root.isPhoto?root.entry.uri:"";asynchronous:true;cache:false;autoTransform:true;sourceSize:Qt.size(Math.min(4096,Math.max(1,Math.ceil((photoFrame.sideways?photoView.height:photoView.width)*root.zoom*Screen.devicePixelRatio))),Math.min(4096,Math.max(1,Math.ceil((photoFrame.sideways?photoView.width:photoView.height)*root.zoom*Screen.devicePixelRatio))));retainWhileLoading:true;visible:!animated.visible;width:implicitWidth*photoFrame.fit*root.zoom;height:implicitHeight*photoFrame.fit*root.zoom;rotation:root.angle;fillMode:Image.PreserveAspectFit;onStatusChanged:if(status===Image.Error)root.notice="This image format could not be decoded."}
-      AnimatedImage{id:animated;anchors.centerIn:parent;visible:root.isPhoto&&root.entry.uri.toLowerCase().endsWith(".gif");source:visible?root.entry.uri:"";playing:visible;cache:false;width:photo.width;height:photo.height;rotation:root.angle;fillMode:Image.PreserveAspectFit}
+      Image{
+       id:photo;anchors.centerIn:parent
+       source:root.isPhoto?root.entry.uri:""
+       asynchronous:true;cache:false;autoTransform:true
+       sourceSize:(photoView.width>16&&photoView.height>16)
+        ?Qt.size(Math.min(4096,Math.max(64,Math.ceil((photoFrame.sideways?photoView.height:photoView.width)*root.zoom*(Screen.devicePixelRatio||1)))),
+                 Math.min(4096,Math.max(64,Math.ceil((photoFrame.sideways?photoView.width:photoView.height)*root.zoom*(Screen.devicePixelRatio||1)))))
+        :Qt.size(2048,2048)
+       retainWhileLoading:true;visible:!animated.visible
+       width:implicitWidth*photoFrame.fit*root.zoom;height:implicitHeight*photoFrame.fit*root.zoom
+       rotation:root.angle;fillMode:Image.PreserveAspectFit
+       onStatusChanged:{
+        if(status===Image.Error && root.entry){
+         if(!root.entry.decoded){root.command({op:"decode-photo",uri:root.entry.sourceUri||root.entry.uri});}
+         else root.notice="This image format could not be decoded.";
+        }
+       }
+      }
+      AnimatedImage{id:animated;anchors.centerIn:parent;visible:root.isPhoto&&!!root.entry&&/\.(gif|apng)$/i.test(root.entry.name||root.entry.uri||"");source:visible?root.entry.uri:"";playing:visible;cache:false;width:photo.width;height:photo.height;rotation:root.angle;fillMode:Image.PreserveAspectFit}
      }
      ScrollBar.horizontal:ScrollBar{}
      ScrollBar.vertical:ScrollBar{}

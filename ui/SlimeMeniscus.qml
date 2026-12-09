@@ -29,8 +29,9 @@ Item {
     property real neckStrength: 1.0
     // Optional custom neck half-width (0 = auto)
     property real neckHalfWidth: 0
-    property real surfaceOpacity: Store.config.appearance.opacity
+    property real surfaceOpacity: Store.surfaceAlpha
     property real glowIntensity: 1.0
+    property bool glassEffect: Store.glassEffect
     property color fillColor: Store.colors.background
     property color accentColor: Store.accent
     property color borderColor: Store.colors.border
@@ -51,7 +52,7 @@ Item {
     onBxChanged: paintSoon(); onByChanged: paintSoon(); onBwChanged: paintSoon(); onBhChanged: paintSoon(); onBrChanged: paintSoon()
     onAnchorVisibleChanged: paintSoon(); onBodyVisibleChanged: paintSoon()
     onEdgeChanged: paintSoon(); onNeckStrengthChanged: paintSoon(); onNeckHalfWidthChanged: paintSoon()
-    onSurfaceOpacityChanged: paintSoon(); onGlowIntensityChanged: paintSoon()
+    onSurfaceOpacityChanged: paintSoon(); onGlowIntensityChanged: paintSoon(); onGlassEffectChanged: paintSoon()
     onFillColorChanged: paintSoon(); onAccentColorChanged: paintSoon(); onBorderColorChanged: paintSoon(); onShowBorderChanged: paintSoon()
     onWidthChanged: paintSoon(); onHeightChanged: paintSoon(); onVisibleChanged: paintSoon()
 
@@ -227,8 +228,8 @@ Item {
                 if (root.hasB) roundedRectPath(ctx, root.bx, root.by, root.bw, root.bh, root.br);
             }
 
-            // Multi-layered outer wallpaper-accent ambient glow
-            if (root.showBorder && root.glowIntensity > 0.01) {
+            // Multi-layered outer wallpaper-accent ambient glow (when Glass panel effect is enabled)
+            if (root.showBorder && root.glassEffect && root.glowIntensity > 0.01) {
                 ctx.save();
                 ctx.strokeStyle = Qt.alpha(root.accentColor, 0.09 * root.glowIntensity);
                 ctx.lineWidth = 10;
@@ -243,14 +244,14 @@ Item {
                 ctx.restore();
             }
 
-            // Translucent obsidian/surface glass fill tinted by wallpaper background
-            ctx.fillStyle = Qt.alpha(root.fillColor, Math.min(0.95, root.surfaceOpacity + 0.08));
+            // Surface fill honoring the exact user opacity slider
+            ctx.fillStyle = Qt.alpha(root.fillColor, root.surfaceOpacity);
             ctx.fill();
 
-            // Subtle luminous top sheen derived from wallpaper accent
+            // Subtle luminous top glass sheen (only when Glass panel effect is enabled)
             let minY2 = Math.min(root.hasA ? root.ay : 9999, root.hasB ? root.by : 9999);
             let maxY2 = Math.max(root.hasA ? root.ay + root.ah : 0, root.hasB ? root.by + root.bh : 0);
-            if (maxY2 > minY2 + 4) {
+            if (root.glassEffect && maxY2 > minY2 + 4) {
                 let grad = ctx.createLinearGradient(0, minY2, 0, maxY2);
                 grad.addColorStop(0.0, Qt.alpha(root.accentColor, 0.13));
                 grad.addColorStop(0.28, Qt.alpha(root.accentColor, 0.03));
@@ -259,10 +260,12 @@ Item {
                 ctx.fill();
             }
 
-            // Crisp 1.4px luminous accent rim
+            // Crisp border rim (luminous accent in glass mode, clean border when matte)
             if (root.showBorder) {
-                ctx.strokeStyle = Qt.alpha(root.accentColor, 0.68 * Math.max(0.55, root.glowIntensity));
-                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = root.glassEffect
+                    ? Qt.alpha(root.accentColor, 0.68 * Math.max(0.55, root.glowIntensity))
+                    : root.borderColor;
+                ctx.lineWidth = root.glassEffect ? 1.4 : 1.0;
                 ctx.lineJoin = "round";
                 ctx.stroke();
             }

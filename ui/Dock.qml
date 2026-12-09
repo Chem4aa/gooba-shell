@@ -56,10 +56,13 @@ PanelWindow {
             property real hx: root.smoothHoverX
             property color bg: Store.colors.background
             property color accent: Store.accent
+            property color borderCol: Store.colors.border
             property real rad: Math.max(18, Store.config.appearance.radius)
+            property real alpha: Store.surfaceAlpha
+            property bool glass: Store.glassEffect
             property bool showBorder: Store.config.appearance.border
             function dirty() { if (visible && width > 0 && height > 0) requestPaint(); }
-            onLiftChanged: dirty(); onHxChanged: dirty(); onBgChanged: dirty(); onAccentChanged: dirty(); onRadChanged: dirty(); onShowBorderChanged: dirty(); onWidthChanged: dirty(); onHeightChanged: dirty(); onVisibleChanged: dirty()
+            onLiftChanged: dirty(); onHxChanged: dirty(); onBgChanged: dirty(); onAccentChanged: dirty(); onBorderColChanged: dirty(); onRadChanged: dirty(); onAlphaChanged: dirty(); onGlassChanged: dirty(); onShowBorderChanged: dirty(); onWidthChanged: dirty(); onHeightChanged: dirty(); onVisibleChanged: dirty()
 
             onPaint: {
                 let ctx = getContext("2d");
@@ -91,11 +94,11 @@ PanelWindow {
                 ctx.arcTo(0, topY, r, topY, r);
                 ctx.closePath();
 
-                ctx.fillStyle = Qt.alpha(bg, 0.94);
+                ctx.fillStyle = Qt.alpha(bg, alpha);
                 ctx.fill();
                 if (showBorder) {
-                    ctx.strokeStyle = Qt.alpha(accent, 0.46);
-                    ctx.lineWidth = 1.2;
+                    ctx.strokeStyle = glass ? Qt.alpha(accent, 0.46) : borderCol;
+                    ctx.lineWidth = glass ? 1.2 : 1.0;
                     ctx.stroke();
                 }
 

@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Enables (forces default) or disables Gooba Shell's Slime Mascot greetd greeter.
+# Intended to be called via pkexec (from Settings) or sudo.
+
+MODE="enable"
+TARGET_USER=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --enable) MODE="enable"; shift ;;
+        --disable) MODE="disable"; shift ;;
+        --user) TARGET_USER="${2:-}"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+
+if [[ $EUID -ne 0 ]]; then
+    echo "Administrator privileges required (use pkexec or sudo)." >&2
+    exit 1
+fi
+
+if [[ -z "$TARGET_USER" ]]; then
+    if [[ -n "${PKEXEC_UID:-}" ]]; then
+        TARGET_USER="$(id -nu "$PKEXEC_UID" 2>/dev/null || true)"
+    elif [[ -n "${SUDO_USER:-}" ]]; then
+        TARGET_USER="$SUDO_USER"
+    fi
+fi
+TARGET_USER="${TARGET_USER:-gooba}"
+
+SRC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEST_ROOT="/usr/local/share/gooba-greeter"
+CACHE_DIR="/var/cache/gooba-greeter"
+GREETD_CONF="/etc/greetd/config.toml"
+PREV_BACKUP="$CACHE_DIR/previous-greetd.toml"
+FALLBACK_BACKUP="/etc/greetd/config.toml.bak"
+
+if [[ "$MODE" == "disable" ]]; then
+    if [[ -f "$PREV_BACKUP" ]]; then
+        cp -f "$PREV_BACKUP" "$GREETD_CONF"
+        chmod 644 "$GREETD_CONF"
+        echo "Restored previous greetd configuration from $PREV_BACKUP."
+    elif [[ -f "$FALLBACK_BACKUP" ]]; then
+        cp -f "$FALLBACK_BACKUP" "$GREETD_CONF"
+        chmod 644 "$GREETD_CONF"
+        echo "Restored previous greetd configuration from $FALLBACK_BACKUP."
+    else
+        echo "No previous greetd backup found to restore." >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+if ! command -v greetd >/dev/null 2>&1; then
+    echo "greetd is not installed. Install greetd first." >&2
+    exit 1
+fi
+
+mkdir -p "$DEST_ROOT/greeter" "$DEST_ROOT/bin" "$CACHE_DIR" /etc/greetd
+
+# Back up the previous /etc/greetd/config.toml (e.g. DankMaterialShell dms-greeter)
+# only when it is not already configured for gooba-greeter.
+if [[ -f "$GREETD_CONF" ]] && ! grep -q "gooba-greeter" "$GREETD_CONF"; then
+    cp -f "$GREETD_CONF" "$PREV_BACKUP"
+    chmod 644 "$PREV_BACKUP"
+    cp -n "$GREETD_CONF" "$FALLBACK_BACKUP" || true
+fi
+
+cp -f "$SRC_ROOT/greeter/shell.qml" "$DEST_ROOT/greeter/shell.qml"
+cp -f "$SRC_ROOT/ui/SlimeMascotAuth.qml" "$DEST_ROOT/greeter/SlimeMascotAuth.qml"
+cp -f "$SRC_ROOT/bin/gooba-greeter" "$DEST_ROOT/bin/gooba-greeter"
+chmod 755 "$DEST_ROOT/bin/gooba-greeter"
+chmod -R a+rX "$DEST_ROOT"
+
+if getent group greeter >/dev/null 2>&1; then
+    chown "$TARGET_USER:greeter" "$CACHE_DIR"
+else
+    chown "$TARGET_USER:$TARGET_USER" "$CACHE_DIR"
+fi
+chmod 2775 "$CACHE_DIR"
+
+# Sync blurred wallpaper, dynamic palette, keyboard layouts, and sessions immediately
+su - "$TARGET_USER" -c "python3 -c \"import sys; sys.path.insert(0, '$SRC_ROOT/backend'); from pathlib import Path; from profile_theme import sync_auth_assets; sync_auth_assets(Path.home()/'.config/gooba-shell')\"" || true
+
+# Force Gooba Greeter to be the default greetd session
+cat > "$GREETD_CONF" <<EOF
+# Managed by Gooba Shell Settings (previous config backed up to $PREV_BACKUP)
+[terminal]
+vt = 1
+
+[default_session]
+command = "$DEST_ROOT/bin/gooba-greeter"
+user = "greeter"
+EOF
+chmod 644 "$GREETD_CONF"
+
+# Disable conflicting display managers and force-enable greetd.service
+for dm in sddm gdm lightdm ly lxdm; do
+    if systemctl is-enabled "$dm" >/dev/null 2>&1; then
+        systemctl disable "$dm" >/dev/null 2>&1 || true
+    fi
+done
+systemctl enable --force greetd.service >/dev/null 2>&1 || systemctl enable greetd.service
+
+echo "Gooba Greeter is now forced as the default login screen."

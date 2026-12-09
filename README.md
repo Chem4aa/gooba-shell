@@ -6,7 +6,7 @@
 
 **A minimalist, liquid-metaball Arch / CachyOS Hyprland desktop shell built around one expanding Slime Island.**
 
-[![Release](https://img.shields.io/badge/version-v0.3.0-899ce6?style=for-the-badge)](https://github.com/Chem4aa/gooba-shell/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.0-899ce6?style=for-the-badge)](https://github.com/Chem4aa/gooba-shell/releases)
 [![Hyprland](https://img.shields.io/badge/compositor-Hyprland-58a6ff?style=for-the-badge)](https://hyprland.org)
 [![Quickshell](https://img.shields.io/badge/UI-Quickshell%20%2F%20Qt6-74d7a0?style=for-the-badge)](https://quickshell.outfoxxed.me)
 [![License](https://img.shields.io/badge/license-MIT-aaa6bb?style=for-the-badge)](LICENSE)
@@ -40,7 +40,7 @@ Every panel melts smoothly out of the persistent top Slime Island via concave **
   <tr>
     <td width="50%">
       <img src="docs/media/slime-tasks-usage.jpg" alt="Processes and Telemetry Panels" />
-      <p align="center"><b>Processes & Live Telemetry</b> — glowing spline waveforms & liquid RAM meter</p>
+      <p align="center"><b>Processes & Live Telemetry</b> — precision Slime liquid tanks with hover scrubbing</p>
     </td>
     <td width="50%">
       <img src="docs/media/slime-utility.jpg" alt="Utility Panels and Game Bar" />
@@ -75,12 +75,13 @@ Every panel melts smoothly out of the persistent top Slime Island via concave **
 | Area | What's Included |
 | :--- | :--- |
 | **Slime & Legacy Themes** | Instant live switching in Settings; 100% wallpaper-derived dynamic palette across glass fills, luminous borders, metaballs, terminals (`kitty.conf`), GTK (`gtk-colors.css`), and Hyprland borders. |
-| **Persistent Slime Island** | Compact floating bar with custom logo picker, metaball workspace dots, CAVA PipeWire soundwave + hover Mini Media Bubble, clock, tray, and quick status controls. |
+| **Persistent Slime Island** | Compact floating bar with custom logo picker, metaball workspace dots, CAVA PipeWire soundwave + hover Mini Media Bubble, clock, 3-icon tray with metaball overflow minipanel, and quick status controls. |
+| **Slime Lock Screen & Greeter** | Animated Gooba Slime Mascot lock screen (`isle-lock` via `WlSessionLock` + PAM) and optional system `greetd` login greeter (toggleable in Settings → Session with DE picker, live keyboard layout switching, and blurred wallpaper). |
 | **Per-Monitor Live Wallpapers** | Hardware-decoded Qt Multimedia video & static image wallpapers per monitor with fullscreen/covered/battery auto-pause, first-frame poster caching, and one-shot palette extraction. |
-| **Gooba Files & Desktop Portal** | Dual-pane/tabbed file manager with **Disks** Btrfs-aware breakdown, **Properties** (`Alt+Return`), drag-and-drop, `Alt+Tab` tab cycling, *"Use this for `.ext`"* persistence, and full **XDG Desktop Portal (`FileChooser` v4)** + `FileManager1` integration (including complete folder uploads in browsers). |
+| **Gooba Files & Desktop Portal** | Dual-pane/tabbed file manager with **Disks** Btrfs-aware breakdown, **Properties** (`Alt+Return`), **Copy name / path / image**, drag-and-drop, `Alt+Tab` tab cycling, *"Use this for `.ext`"* persistence, and full **XDG Desktop Portal (`FileChooser` v4)** + `FileManager1` integration. |
 | **Game Overlay (`Super+G`)** | Glowing 5-tile Capture Island (**Screenshot**, **Record**, **Instant Replay**, **Save Clip**, **Game Mode**), live `REC` timer, per-app PipeWire Audio Mixer, and Social quick launcher. |
-| **Gooba Media & Notepad** | Wallpaper-themed standalone media player (`gooba-media`) and rich-text multi-tab **Notepad** with inline image paste/resize, auto-saved drafts, and HTML/plain-text export. |
-| **Notifications & Usage Alerts** | Native Wayland notification server with nearest-edge metaball banners, click-to-activate cards, screenshot annotation jump, and configurable **CPU / RAM / GPU / Disk** threshold alerts. |
+| **Gooba Media & Notepad** | Wallpaper-themed standalone media player (`gooba-media`) supporting all image, video, and audio formats, plus a rich-text multi-tab **Notepad** with inline image paste/resize, auto-saved drafts, and export. |
+| **Precision Telemetry & Alerts** | Peak-accurate monotone Slime liquid tanks for CPU, RAM, and GPU with interactive hover scrubbing, reliable per-screen corner notifications with 48 kHz chimes, and configurable usage threshold alerts. |
 | **GPU & Disk Efficiency** | Bounding-box GPU `Canvas` textures (0×0 when hidden), unmapped idle notification layer surface, bounded wallpaper log rotation, and automatic update-backup pruning. |
 
 ---
@@ -125,16 +126,6 @@ Disable competing bar, notification daemon, wallpaper daemon, and idle manager a
 ~/.local/bin/islectl placement-revert # Revert island placement immediately
 ~/.local/bin/gooba-files              # Launch Gooba Files
 ~/.local/bin/gooba-media              # Launch Gooba Media
-```
-
----
-
-## Testing & Verification
-
-Run the full automated test suite (backend, portal, file manager, replay, usage, notifications, motion, and Slime/Legacy QML UI tests):
-
-```bash
-python3 -m unittest discover -s tests -v
 ```
 
 ---

@@ -24,7 +24,8 @@ import social
 from security_manager import Security
 from updates import Updates
 from displays import Displays
-from profile_theme import set_picture, set_brand_icon, write_lock
+from profile_theme import set_picture, set_brand_icon, write_lock, sync_auth_assets
+from greeter_manager import greeter_status
 from usage_alerts import UsageAlerts
 from notification_policy import game_visible
 from weather import forecast
@@ -139,7 +140,41 @@ class Service:
             if not isinstance(monitors,list) or not isinstance(clients,list): raise ValueError()
             self.monitors=monitors; self.clients=clients; self.state['compositorConnected']=True
         except (ValueError,TypeError): self.state['compositorConnected']=False
+    async def main_keyboard_info(self, force=False):
+        now = time.monotonic()
+        if not force and getattr(self, 'main_keyboard', None) and now - getattr(self, 'main_keyboard_checked', 0) < 1.5:
+            return self.main_keyboard, getattr(self, 'main_keymap', None)
+        self.main_keyboard_checked = now
+        out, err = await run('hyprctl', '-j', 'devices')
+        if err or not out:
+            return getattr(self, 'main_keyboard', None), getattr(self, 'main_keymap', None)
+        try:
+            kbds = json.loads(out).get('keyboards', [])
+        except (ValueError, TypeError, AttributeError):
+            return getattr(self, 'main_keyboard', None), getattr(self, 'main_keymap', None)
+        chosen = next((k for k in kbds if k.get('main')), None) or (kbds[0] if kbds else None)
+        if chosen and chosen.get('name'):
+            self.main_keyboard = chosen['name']
+            self.main_keymap = chosen.get('active_keymap') or None
+            if getattr(self, 'last_layout', None) is None and self.main_keymap:
+                self.last_layout = self.main_keymap
+        return getattr(self, 'main_keyboard', None), getattr(self, 'main_keymap', None)
+
+    async def play_notification_sound(self, volume, sound_file=''):
+        path = None
+        if sound_file:
+            candidate = Path(str(sound_file).replace('file://', '')).expanduser()
+            if candidate.is_file() and candidate.suffix.lower() in ('.wav', '.ogg', '.oga', '.mp3', '.flac', '.opus'):
+                path = candidate
+        if path is None:
+            path = create_chime(CACHE / 'notification.wav')
+        if shutil.which('pw-play'):
+            await run('pw-play', '--media-role', 'Notification', '--latency', '30ms', '--volume', str(volume), str(path), timeout=4)
+        elif shutil.which('paplay'):
+            await run('paplay', '--volume', str(int(65536 * volume)), str(path), timeout=4)
+
     async def hypr_events(self):
+        await self.main_keyboard_info(force=True)
         while not self.stop.is_set():
             sig=os.environ.get('HYPRLAND_INSTANCE_SIGNATURE','')
             path=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/'hypr'/sig/'.socket2.sock'
@@ -149,10 +184,12 @@ class Service:
                     while data:=await reader.readline():
                         event,_,payload=data.decode(errors='replace').strip().partition('>>')
                         if event=='activelayout':
-                            layout=payload.partition(',')[2]
+                            kbd,_,layout=payload.partition(',')
                             if layout and layout!=getattr(self,'last_layout',None):
-                                self.last_layout=layout;emit({'layoutChanged':layout})
-                        if event=='configreloaded': self.animation_signature=None; self.border_signature=None; self.desktop_signature=None; self.appearance_signature=None; self.game.reloaded()
+                                main_kbd,main_km=await self.main_keyboard_info(force=True)
+                                if not main_kbd or kbd==main_kbd or (main_km and layout==main_km):
+                                    self.last_layout=layout;emit({'layoutChanged':layout})
+                        if event=='configreloaded': self.main_keyboard=None; self.main_keymap=None; self.animation_signature=None; self.border_signature=None; self.desktop_signature=None; self.appearance_signature=None; self.game.reloaded()
                         if event in ('fullscreen','activewindow','activewindowv2','workspace','workspacev2','focusedmon','monitoradded','monitoraddedv2','monitorremoved','movewindow','movewindowv2','openwindow','closewindow','activespecial','activespecialv2','dpms'):
                             self.wake.set()
                 finally: writer.close(); await writer.wait_closed()
@@ -517,6 +554,29 @@ class Service:
             elif op=='game-mode':
                 self.config.change('gaming.enabled',not self.config.data['gaming']['enabled']);self.send_config()
             elif op=='usage':emit({'usage':self.usage.sample()})
+            elif op=='calendar-events':
+                cpath=CONFIG/'calendar.json'
+                try:data=json.loads(cpath.read_text()) if cpath.is_file() else {}
+                except (OSError,ValueError):data={}
+                emit({'calendarEvents':data if isinstance(data,dict) else {}})
+            elif op=='calendar-event-set':
+                key=str(msg.get('date','')).strip(); label=str(msg.get('label','')).strip()[:80]
+                if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',key): raise ValueError('Expected YYYY-MM-DD date')
+                cpath=CONFIG/'calendar.json'
+                try:data=json.loads(cpath.read_text()) if cpath.is_file() else {}
+                except (OSError,ValueError):data={}
+                if not isinstance(data,dict): data={}
+                if label: data[key]={'label':label,'kind':'custom'}
+                else: data.pop(key,None)
+                atomic_json(cpath,data)
+                emit({'calendarEvents':data})
+            elif op=='greeter-status':
+                emit({'greeter':await asyncio.to_thread(greeter_status)})
+            elif op=='greeter-set':
+                enable=bool(msg.get('enabled'))
+                if enable and not msg.get('confirmed'):
+                    raise ValueError('Confirm replacing your current default greeter first')
+                asyncio.create_task(self.apply_greeter(enable))
             elif op=='open': self.open=bool(val)
             elif op=='tasks': emit({'tasks':await asyncio.to_thread(self.tasks.sample)})
             elif op=='task-end':
@@ -526,11 +586,9 @@ class Service:
                 emit({'notice':'Termination requested','tasks':await asyncio.to_thread(self.tasks.sample)})
             elif op=='notification-sound':
                 prefs=self.config.data['notifications']
-                if prefs['sound'] and not prefs['dnd'] and prefs['soundVolume']>0 and time.monotonic()-self.last_chime>.8:
+                if prefs['sound'] and not prefs['dnd'] and prefs['soundVolume']>0 and time.monotonic()-self.last_chime>.25:
                     self.last_chime=time.monotonic()
-                    path=create_chime(CACHE/'notification.wav')
-                    if shutil.which('pw-play'): await run('pw-play','--volume',str(prefs['soundVolume']),str(path),timeout=3)
-                    elif shutil.which('paplay'): await run('paplay','--volume',str(int(65536*prefs['soundVolume'])),str(path),timeout=3)
+                    asyncio.create_task(self.play_notification_sound(prefs['soundVolume'], str(msg.get('file',''))))
             elif op=='search': self.search(str(val))
             elif op=='activate':
                 kind=msg['kind']; ident=str(val)
@@ -680,6 +738,38 @@ class Service:
             emit({'wallpaperLoading':False})
         except (ValueError,OSError) as error:emit({'wallpaperLoading':False,'wallpaperLibraryError':str(error)})
 
+    async def apply_greeter(self, enable):
+        cur = await asyncio.to_thread(greeter_status)
+        emit({'greeter': dict(cur, busy=True, error='')})
+        if not shutil.which('pkexec'):
+            emit({'greeter': dict(cur, busy=False, error='pkexec is required to change /etc/greetd/config.toml.')})
+            return
+        script = str(ROOT / 'bin/install-gooba-greeter')
+        flag = '--enable' if enable else '--disable'
+        user = getpass.getuser()
+        proc = await asyncio.create_subprocess_exec(
+            'pkexec', script, flag, '--user', user,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        out_b, err_b = await proc.communicate()
+        fresh = await asyncio.to_thread(greeter_status)
+        if proc.returncode == 0:
+            try:
+                await asyncio.to_thread(sync_auth_assets, CONFIG)
+            except OSError:
+                pass
+            notice = 'Gooba Greeter is configured as default. Reboot (logging out alone reuses the running greetd daemon) to load it.' if enable else (
+                f"Restored {fresh.get('activeGreeter') or 'previous greeter'} in /etc/greetd/config.toml. Reboot to apply."
+            )
+            emit({'greeter': fresh, 'notice': notice})
+        else:
+            err_msg = (err_b.decode(errors='replace').strip() or out_b.decode(errors='replace').strip())
+            if proc.returncode in (126, 127):
+                err_msg = 'Administrator authentication was cancelled.'
+            elif not err_msg:
+                err_msg = f'Greeter update failed (exit {proc.returncode}).'
+            emit({'greeter': dict(fresh, error=err_msg), 'error': err_msg})
+
     async def audio_refresh(self):
         status,error=await run('wpctl','status')
         emit({'audioDevices':parse_audio_devices(status)})
@@ -727,7 +817,7 @@ class Service:
         server=None
         if '--stdio-only' not in sys.argv:
             server=await asyncio.start_unix_server(self.client,path=str(socket)); socket.chmod(0o600)
-        self.send_config(); emit({'palette':self.current_palette,'displayPreview':self.displays.pending()})
+        self.send_config(); emit({'palette':self.current_palette,'displayPreview':self.displays.pending(),'greeter':greeter_status()})
         loop=asyncio.get_running_loop()
         for sig in (signal.SIGTERM,signal.SIGINT): loop.add_signal_handler(sig,self.stop.set)
         self.updates.publish();self.replay.publish()

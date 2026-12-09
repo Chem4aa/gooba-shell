@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 — 2026-12-08
+
+### Slime Mascot Lock Screen & `greetd` Login Greeter
+- Built an animated **Gooba Slime Mascot** lock screen (`lockscreen/shell.qml`, launched via `isle-lock` with `WlSessionLock` + PAM authentication and `hyprlock` fallback) featuring a blurred copy of your active wallpaper, dynamic wallpaper palette, vsync `FrameAnimation` physics, and a detaching/merging living goo password capsule.
+- Added an optional system-wide **Gooba Login Greeter** (`greeter/shell.qml`, `bin/gooba-greeter`, `bin/install-gooba-greeter`) managed directly from **Settings → Gaming & session → Session**, with automatic backup/restore of your previous `greetd` greeter, live keyboard layout switching (click or `Alt+Shift`), and multi-desktop session selection (`Hyprland`, `Hyprland (uwsm-managed)`, `Niri`, `Plasma (Wayland)`, etc.).
+
+### Slime Home, Precision Liquid Usage Graphs & Island Bar Upgrades
+- Redesigned **Slime Home** into a balanced 6-column bento layout (`Calendar + Weather`, `Quick Controls`, `Media Hero` with a 37-node shallow-water liquid `SlimeMediaWave`, and `System Telemetry`).
+- Upgraded **Usage** graphs (`CPU`, `RAM`, and `GPU`) to a unified **Precision Slime Liquid Tank** style using Fritsch-Carlson monotone cubic curves (peak-accurate with zero overshoot), layered translucent liquid depth, `25% / 50% / 75%` guides, `100 / 50 / 0` micro scale, 1-decimal readouts, and interactive hover scrubbing.
+- Added a configurable **System Tray icon limit** (`bar.maxTrayIcons`, default `3`) with a Windows-style chevron and metaball overflow minipanel, and fixed the **Media hover bubble** so moving the pointer inside it keeps it open reliably.
+
+### Notifications, Gooba Files & Gooba Media Fixes
+- Fixed corner notification popups not appearing on screen (eliminated Qt Quick `PanelWindow` visibility deadlock with per-screen `Variants` windows), fixed keyboard layout (`activelayout`) change notifications, and upgraded notification chimes to 48 kHz non-blocking `pw-play` audio with wake-in ramp and custom `sound-file` support.
+- Added **Copy name**, **Copy path** (`Ctrl+Shift+C` and empty-space *Copy folder path*), and **Copy image** (raw PNG or automatic PNG conversion via Pillow/`ffmpeg` to `wl-copy`) to **Gooba Files**.
+- Expanded **Gooba Media** to open all image, video, and audio formats (including PNG, WebP, AVIF, HEIF, SVG, TIFF, BMP, GIF, ICO, MKV, MP4, WebM, FLAC, Opus, etc.) with magic-byte/MIME detection and automatic decode fallback for exotic or mismatched-extension images.
+
 ## 0.3.0 — 2026-12-07
 
 ### Slime Theme & Liquid Metaball Redesign

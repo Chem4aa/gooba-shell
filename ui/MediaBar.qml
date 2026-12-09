@@ -47,6 +47,15 @@ Item {
             }
         }
     }
-    MouseArea{id:mouse;anchors.fill:parent;hoverEnabled:true;onEntered:root.mediaHoverChanged(true);onExited:root.mediaHoverChanged(false);onClicked:Store.open("home",root.monitorName)}
-    IsleToolTip{visible:mouse.containsMouse && !Store.slimeTheme;text:root.title}
+    HoverHandler {
+        id: mediaHover
+        onHoveredChanged: root.mediaHoverChanged(hovered)
+    }
+    MouseArea {
+        id: mouse
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: Store.open("home", root.monitorName)
+    }
+    IsleToolTip { visible: mediaHover.hovered && !Store.slimeTheme; text: root.title }
 }
