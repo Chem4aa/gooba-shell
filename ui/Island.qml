@@ -190,7 +190,7 @@ Item {
             ? 32
             : isTrayMode
             ? Math.min(24, Math.max(12, trayBubble.width * 0.16))
-            : Math.min(76, Math.min(aw, bw) * 0.24) * (1 - 0.18 * root.switchPulse)
+            : Math.min(76, (root.vertical ? Math.min(ah, bh) : Math.min(aw, bw)) * 0.24) * (1 - 0.18 * root.switchPulse)
         glowIntensity: 1.0 + 0.25 * root.switchPulse
     }
 

@@ -111,7 +111,14 @@ QtObject {
         let id="setting-"+(++settingSerial),pending=Object.assign({},settingsPending);pending[key]={id:id,time:Date.now()};settingsPending=pending;settingsStatus="Saving changes…";
         send({op:"set",key:key,value:value,id:id});
     }
-    function activeMonitor() {let m=state.monitors.find(m=>m.focused);return m?m.name:(config.island.monitor || screenNames[0] || "");}
+    readonly property string mainMonitor: {
+        let pref = (config && config.displays && config.displays.main) || "";
+        if (pref && screenNames.indexOf(pref) >= 0) return pref;
+        let isl = (config && config.island && config.island.monitor) || "";
+        if (isl && screenNames.indexOf(isl) >= 0) return isl;
+        return screenNames[0] || "";
+    }
+    function activeMonitor() {let m=state.monitors.find(m=>m.focused);return m?m.name:mainMonitor;}
     function open(name, monitor) { if(name==="gamebar"){let target=monitor || activeMonitor();let wasOpen=gameOpen;close();dashboardMonitor=target;gameOpen=!wasOpen;if(gameOpen)send({op:"audio-refresh"});return;} gameOpen=false; dashboardMonitor=monitor || (expanded?dashboardMonitor:activeMonitor()); panel=name==="modules"?"tasks":name || "home"; query=""; if(panel==="notepad"){noteOpen=true;expanded=false;send({op:"open",value:false});send({op:"note-current"});return;} if(panel==="wallpaper"){if(slimeTheme){wallpaperOpen=false;expanded=true;send({op:"open",value:true});send({op:"wallpaper-library"});return;}wallpaperOpen=true;expanded=false;send({op:"open",value:false});send({op:"wallpaper-library"});return;} if(panel==="settings"){settingsOpen=true;expanded=false;send({op:"open",value:false});return;} expanded=true;send({op:"open",value:true});if(panel==="devices" || panel==="sound")send({op:"devices"});if(panel==="tasks")send({op:"tasks"});if(panel==="usage")send({op:"usage"}); }
     function close() { gameOpen=false; expanded=false; query=""; send({op:"open",value:false}); }
     function closeSettings() { recordingShortcut=false;settingsOpen=false; }
@@ -152,6 +159,7 @@ QtObject {
         if(m.weatherError!==undefined)weatherError=m.weatherError;
         if(m.calendarEvents!==undefined)calendarEvents=m.calendarEvents;
         if(m.layoutChanged)notify({id:-Date.now(),app:"gooba shell",summary:"Keyboard layout",body:m.layoutChanged,icon:"input-keyboard",silent:true});
+        if(m.debugNotify)notify(m.debugNotify);
         if(m.usageAlert)notify(m.usageAlert);
         if(m.state)state=Object.assign({},state,m.state);
         if(m.palette)colors=m.palette;
@@ -192,7 +200,7 @@ QtObject {
         if(!config.notifications.dnd){
             if(config.notifications.sound && !n.silent)send(n.soundFile?{op:"notification-sound",file:n.soundFile}:{op:"notification-sound"});
             if(!suppressNotificationPopup){
-                bannerMonitor=config.notifications.monitorMode==="active"?activeMonitor():(config.notifications.monitor || config.island.monitor || screenNames[0] || "");
+                bannerMonitor=config.notifications.monitorMode==="active"?activeMonitor():(config.notifications.monitor || mainMonitor);
                 banner=n;bannerTimer.restart();
             }
         }

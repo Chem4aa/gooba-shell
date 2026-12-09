@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """JSON-lines bridge between the Quickshell UI and desktop services."""
 import asyncio
+import collections
 import configparser
 import copy
 import datetime
@@ -51,8 +52,40 @@ CONFIG=Path(os.environ.get('XDG_CONFIG_HOME',Path.home()/'.config'))/'gooba-shel
 CACHE=CONFIG/'cache'
 RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR',f'/tmp/obsidian-isle-{os.getuid()}'))/'obsidian-isle'
 
+_EVENT_LISTENERS = []
+_RECENT_EVENTS = collections.deque(maxlen=150)
+
+SUPPORTED_OPS = [
+    'activate', 'annotate', 'annotation-save', 'appearance-list', 'applications',
+    'audio-default', 'audio-refresh', 'bluetooth', 'brand-icon-select', 'brightness',
+    'bt-connect', 'bt-scan', 'calendar-event-set', 'calendar-events', 'config-catalog',
+    'config-get', 'debug-events', 'debug-ops', 'debug-snapshot', 'devices',
+    'displays-keep', 'displays-list', 'displays-preview', 'displays-revert', 'displays-status',
+    'dock-pin', 'doctor', 'dpms', 'export', 'game-mode', 'greeter-set', 'greeter-status',
+    'import', 'launch-role', 'lock', 'locked', 'media', 'mic', 'mic-volume', 'mute',
+    'note-current', 'note-draft', 'note-open', 'note-paste', 'note-save', 'notes-session',
+    'notes-session-save', 'notification-sound', 'notify-send', 'open', 'panel', 'ping',
+    'placement-keep', 'placement-revert', 'power', 'profile-select', 'record-start',
+    'record-status', 'record-stop', 'replay-save', 'replay-start', 'replay-status',
+    'replay-stop', 'reset', 'screenshot', 'search', 'security-cancel', 'security-start',
+    'security-status', 'seek', 'set', 'shell-restart', 'shortcut-set', 'shortcuts-list',
+    'social-open', 'special-list', 'special-move', 'special-restore', 'special-toggle',
+    'stream-mute', 'stream-volume', 'subscribe', 'task-end', 'tasks', 'toggle', 'ui-close',
+    'update-check', 'update-install', 'update-status', 'usage', 'volume', 'wallpaper',
+    'wallpaper-library', 'wallpaper-remove', 'weather', 'wifi', 'wifi-connect', 'workspace',
+]
+
 def emit(data):
     print(json.dumps(data,ensure_ascii=False),flush=True)
+    is_audio_only = isinstance(data, dict) and len(data) == 1 and 'audioLevels' in data
+    entry = {'ts': round(time.time(), 3), 'event': data}
+    if not is_audio_only:
+        _RECENT_EVENTS.append(entry)
+    for fn in list(_EVENT_LISTENERS):
+        try:
+            fn(entry, is_audio_only)
+        except Exception:
+            pass
 
 
 class Service:
@@ -72,7 +105,7 @@ class Service:
         self.apps=applications(); self.open=False; self.locked=False; self.wake=asyncio.Event(); self.stop=asyncio.Event()
         self.wp_lock=asyncio.Lock(); self.lock=asyncio.Lock(); self.prev_cpu=None; self.pending=None; self.palette_key=None
         self.current_palette=palette('',accent='#b9a0f7'); self.idle=None; self.idle_signature=None
-        self.modern_hypr=None; self.refresh_assets=True; self.last_stats=0; self.last_apps=0; self.search_rows=[]; self.last_state_json=None
+        self.modern_hypr=None; self.refresh_assets=True; self.last_stats=0; self.last_apps=0; self.search_rows=[]; self.last_state_json=None; self.started_at=time.monotonic(); self.primary_display_applied=''
     def emit_state(self):
         serialized=json.dumps(self.state,sort_keys=True)
         if serialized!=self.last_state_json:
@@ -315,7 +348,7 @@ class Service:
     async def theme(self):
         cfg=self.config.data; app=cfg['appearance']; mode=app['mode']
         if mode=='auto': mode='light' if 7<=datetime.datetime.now().hour<19 else 'dark'
-        posters=self.state.get('posters',{}); monitor=cfg['wallpaper']['paletteMonitor']
+        posters=self.state.get('posters',{}); monitor=cfg['wallpaper']['paletteMonitor'] or (cfg.get('displays') or {}).get('main','')
         poster=posters.get(monitor,next(iter(posters.values()),''))
         key=(poster,app['source'],app['accent'],mode)
         if key==self.palette_key: return
@@ -354,6 +387,10 @@ class Service:
             await self.maintain(name,callback)
         if self.state.get('compositorConnected'):
             await self.maintain('Game mode',lambda:self.game.apply(self.config.data['gaming']['enabled'],run))
+            main_mon=str((self.config.data.get('displays') or {}).get('main') or '')
+            if main_mon and main_mon!=self.primary_display_applied and shutil.which('xrandr') and os.environ.get('DISPLAY'):
+                self.primary_display_applied=main_mon
+                asyncio.create_task(run('xrandr','--output',main_mon,'--primary',timeout=3))
     async def cycle(self):
         while not self.stop.is_set():
             # Slow telemetry/poster decoding runs without holding the settings lock.
@@ -381,8 +418,6 @@ class Service:
         try:
             if key in ('appearance.iconTheme','appearance.cursorTheme','appearance.font'):await asyncio.to_thread(appearance.validate_selection,key,value,CACHE)
             if key.startswith('applications.'):resolve_application(value)
-            placement=key in ('island.edge','island.align','island.offset','island.monitor','island.margin')
-            old_island=copy.deepcopy(self.config.data['island'])
             if key in ('keyboard.primary','keyboard.secondary'):
                 keyboard=copy.deepcopy(self.config.data['keyboard']);keyboard[key.split('.')[1]]=value
                 keyboard['primaryVariant' if key.endswith('primary') else 'secondaryVariant']=''
@@ -390,9 +425,8 @@ class Service:
                 self.config.change('keyboard',keyboard)
             else:self.config.change(key,value)
             saved=True
-            if placement:
-                if not self.pending:self.pending={'old':old_island}
-                self.pending['deadline']=time.monotonic()+20
+            if key.startswith('island.'):
+                self.pending=None
             self.send_config();self.wake.set()
             group=key.split('.')[0]
             if group in ('keyboard','pointer','windows'):
@@ -405,6 +439,11 @@ class Service:
                 if not self.state.get('compositorConnected'):raise ValueError('Hyprland is disconnected; saved appearance will apply when it reconnects')
             elif group=='wallpaper':
                 self.refresh_assets=True;await self.theme()
+            elif group=='displays':
+                await self.theme()
+                main_mon=str((self.config.data.get('displays') or {}).get('main') or '')
+                if main_mon and shutil.which('xrandr') and os.environ.get('DISPLAY'):
+                    asyncio.create_task(run('xrandr','--output',main_mon,'--primary',timeout=3))
             emit({'settingResult':{'key':key,'id':msg.get('id'),'saved':True,'error':''}})
         except Exception as error:
             self.send_config()
@@ -451,8 +490,20 @@ class Service:
                 emit({'ui':'close'})
             elif op in ('toggle','panel'):
                 await self.hypr()
-                monitor=next((m['name'] for m in self.monitors if m.get('focused')), '')
+                monitor=str(msg.get('monitor') or '') or next((m['name'] for m in self.monitors if m.get('focused')), '')
                 emit({'ui':op,'panel':val or 'home','monitor':monitor})
+            elif op=='ui-close':
+                emit({'ui':'close'})
+            elif op=='notify-send':
+                summary=str(msg.get('summary') or val or 'Gooba Shell')[:160]
+                body=str(msg.get('body') or '')[:500]
+                app_name=str(msg.get('app') or 'gooba-ctl')[:60]
+                icon=str(msg.get('icon') or 'dialog-information')[:80]
+                silent=bool(msg.get('silent',False))
+                sound_file=str(msg.get('soundFile') or '')
+                payload={'id':-int(time.time()*1000),'app':app_name,'summary':summary,'body':body,'icon':icon,'image':'','silent':silent}
+                if sound_file: payload['soundFile']=sound_file
+                emit({'debugNotify':payload})
             elif op=='weather':
                 if not getattr(self,'weather_task',None) or self.weather_task.done():
                     self.weather_task=asyncio.create_task(self.load_weather())
@@ -727,6 +778,7 @@ class Service:
         try:
             folder,files=await asyncio.to_thread(list_wallpapers,self.config.data['wallpaper']['folder'])
             rows=[]
+            last_emit=0.0
             for path in files:
                 row={'path':str(path),'name':path.name,'video':path.suffix.lower() in VIDEO,'preview':'','error':''}
                 try:
@@ -734,8 +786,11 @@ class Service:
                     row['preview']=await asyncio.to_thread(thumbnail,poster,path,CACHE)
                 except (ValueError,OSError) as error:row['error']=str(error)
                 rows.append(row)
-                emit({'wallpaperLibrary':list(rows)})
-            emit({'wallpaperLoading':False})
+                now=time.monotonic()
+                if now-last_emit>=0.12:
+                    emit({'wallpaperLibrary':list(rows)})
+                    last_emit=now
+            emit({'wallpaperLibrary':list(rows),'wallpaperLoading':False})
         except (ValueError,OSError) as error:emit({'wallpaperLoading':False,'wallpaperLibraryError':str(error)})
 
     async def apply_greeter(self, enable):
@@ -790,14 +845,169 @@ class Service:
         emit({'devices':{'audio':devices,'wifi':networks,'bluetooth':bluetooth}})
     def diagnostics(self):
         return {'commands':{k:bool(shutil.which(k)) for k in ['quickshell','cava','hyprctl','grim','slurp','pw-play','ffmpeg','wpctl','playerctl','nmcli','bluetoothctl','brightnessctl','swayidle','hyprlock','gio','wl-copy']},'players':self.wp.status(),'compositorConnected':self.state.get('compositorConnected',False),'config':str(self.config.path),'logs':str(CACHE),'sessionLocked':self.locked}
+    def _version(self):
+        try: return (ROOT/'VERSION').read_text().strip()
+        except OSError: return '0.0.0-dev'
+
+    def _config_lookup(self, key=''):
+        if not key:
+            return {'config': self.config.data}
+        cur = self.config.data
+        for part in str(key).split('.'):
+            if isinstance(cur, dict) and part in cur:
+                cur = cur[part]
+            else:
+                raise ValueError('Unknown setting key: ' + str(key))
+        from setting_help import HELP
+        meta = next((row for row in settings_catalog(CATALOG, self.config.data) if row.get('key') == key), None)
+        return {'key': key, 'value': cur, 'help': HELP.get(key, ''), 'meta': meta}
+
+    def _debug_snapshot(self, section=''):
+        full = {
+            'version': self._version(),
+            'pid': os.getpid(),
+            'uptimeSec': round(time.monotonic() - self.started_at, 2),
+            'socket': str(RUNTIME / 'control.sock'),
+            'compositorConnected': self.state.get('compositorConnected', False),
+            'locked': self.locked,
+            'open': self.open,
+            'placementPending': self.pending is not None,
+            'displayPreview': self.displays.pending(),
+            'state': self.state,
+            'palette': self.current_palette,
+            'config': self.config.data,
+            'diagnostics': self.diagnostics(),
+            'greeter': greeter_status(),
+            'updates': dict(self.updates.state),
+            'security': dict(self.security.state) if hasattr(self.security, 'state') else {},
+            'replay': self.replay.status() if hasattr(self.replay, 'status') else {},
+            'recording': self.recorder.status(),
+        }
+        if section:
+            if section not in full:
+                raise ValueError('Unknown snapshot section: ' + str(section))
+            return {section: full[section]}
+        return full
+
+    async def _serve_subscribe(self, msg, writer):
+        filt = set(msg.get('filter') or [])
+        include_audio = bool(msg.get('includeAudioLevels', False)) or ('audioLevels' in filt)
+        queue = asyncio.Queue(maxsize=256)
+
+        def listener(entry, is_audio_only):
+            if is_audio_only and not include_audio:
+                return
+            ev = entry.get('event')
+            if filt and isinstance(ev, dict) and not (set(ev.keys()) & filt):
+                return
+            if queue.full():
+                try: queue.get_nowait()
+                except asyncio.QueueEmpty: pass
+            try: queue.put_nowait(entry)
+            except asyncio.QueueFull: pass
+
+        _EVENT_LISTENERS.append(listener)
+        try:
+            writer.write((json.dumps({'ok': True, 'subscribed': True, 'filter': sorted(filt)}, ensure_ascii=False) + '\n').encode())
+            await writer.drain()
+            while not self.stop.is_set():
+                try:
+                    entry = await asyncio.wait_for(queue.get(), 1.0)
+                except asyncio.TimeoutError:
+                    if writer.is_closing():
+                        break
+                    continue
+                writer.write((json.dumps(entry, ensure_ascii=False) + '\n').encode())
+                await writer.drain()
+        except (ConnectionResetError, BrokenPipeError, OSError):
+            pass
+        finally:
+            if listener in _EVENT_LISTENERS:
+                _EVENT_LISTENERS.remove(listener)
+
     async def client(self,reader,writer):
         try:
-            line=await asyncio.wait_for(reader.readline(),2)
-            msg=json.loads(line); await self.command(msg)
-            writer.write((json.dumps({'ok':True,'data':self.diagnostics()} if msg.get('op')=='doctor' else {'ok':True})+'\n').encode()); await writer.drain()
+            line=await asyncio.wait_for(reader.readline(),5)
+            if not line:
+                return
+            msg=json.loads(line)
+            if not isinstance(msg, dict):
+                raise ValueError('Expected JSON object')
+            op=msg.get('op')
+            if op=='subscribe':
+                await self._serve_subscribe(msg, writer)
+                return
+            t0=time.monotonic()
+            want_reply=bool(msg.get('reply', False))
+            if op=='ping':
+                data={'pid':os.getpid(),'version':self._version(),'uptimeSec':round(time.monotonic()-self.started_at,2),'socket':str(RUNTIME/'control.sock'),'compositorConnected':self.state.get('compositorConnected',False),'locked':self.locked,'open':self.open,'subscribers':len(_EVENT_LISTENERS)}
+                writer.write((json.dumps({'ok':True,'data':data,'durationMs':round((time.monotonic()-t0)*1000,2)},ensure_ascii=False)+'\n').encode()); await writer.drain(); return
+            if op=='debug-snapshot':
+                data=await asyncio.to_thread(self._debug_snapshot, str(msg.get('section') or msg.get('value') or ''))
+                writer.write((json.dumps({'ok':True,'data':data,'durationMs':round((time.monotonic()-t0)*1000,2)},ensure_ascii=False)+'\n').encode()); await writer.drain(); return
+            if op=='debug-events':
+                limit=max(1,min(150,int(msg.get('limit') or msg.get('value') or 25)))
+                filt=set(msg.get('filter') or [])
+                items=list(_RECENT_EVENTS)
+                if filt:
+                    items=[e for e in items if isinstance(e.get('event'),dict) and (set(e['event'].keys()) & filt)]
+                writer.write((json.dumps({'ok':True,'data':items[-limit:],'durationMs':round((time.monotonic()-t0)*1000,2)},ensure_ascii=False)+'\n').encode()); await writer.drain(); return
+            if op=='debug-ops':
+                writer.write((json.dumps({'ok':True,'data':{'ops':SUPPORTED_OPS,'count':len(SUPPORTED_OPS)},'durationMs':round((time.monotonic()-t0)*1000,2)},ensure_ascii=False)+'\n').encode()); await writer.drain(); return
+            if op=='config-get':
+                self.reload_settings()
+                data=self._config_lookup(str(msg.get('key') or msg.get('value') or ''))
+                writer.write((json.dumps({'ok':True,'data':data,'durationMs':round((time.monotonic()-t0)*1000,2)},ensure_ascii=False)+'\n').encode()); await writer.drain(); return
+            if op=='config-catalog':
+                self.reload_settings()
+                rows=settings_catalog(CATALOG,self.config.data)
+                sec=str(msg.get('section') or msg.get('value') or '').strip().lower()
+                if sec: rows=[r for r in rows if sec in str(r.get('section','')).lower() or sec in str(r.get('key','')).lower()]
+                writer.write((json.dumps({'ok':True,'data':rows,'durationMs':round((time.monotonic()-t0)*1000,2)},ensure_ascii=False)+'\n').encode()); await writer.drain(); return
+
+            captured=[]
+            expect_key=str(msg.get('expectKey') or '')
+            wait_ms=max(0,min(10000,int(msg.get('waitMs') or 0)))
+            got_expect=asyncio.Event()
+
+            def cap_listener(entry, is_audio_only):
+                if is_audio_only: return
+                ev=entry.get('event')
+                captured.append(ev)
+                if expect_key and isinstance(ev,dict) and expect_key in ev:
+                    got_expect.set()
+
+            if want_reply:
+                _EVENT_LISTENERS.append(cap_listener)
+            try:
+                await self.command(msg)
+                if want_reply and wait_ms>0 and (not expect_key or not got_expect.is_set()):
+                    try: await asyncio.wait_for(got_expect.wait(), wait_ms/1000.0)
+                    except asyncio.TimeoutError: pass
+            finally:
+                if want_reply and cap_listener in _EVENT_LISTENERS:
+                    _EVENT_LISTENERS.remove(cap_listener)
+
+            elapsed=round((time.monotonic()-t0)*1000,2)
+            if op=='doctor':
+                resp={'ok':True,'data':self.diagnostics()}
+                if want_reply: resp.update(events=captured,durationMs=elapsed)
+            elif want_reply:
+                merged={}
+                for ev in captured:
+                    if isinstance(ev,dict): merged.update(ev)
+                resp={'ok':True,'data':merged,'events':captured,'durationMs':elapsed}
+            else:
+                resp={'ok':True}
+            writer.write((json.dumps(resp,ensure_ascii=False)+'\n').encode()); await writer.drain()
         except Exception as e:
-            writer.write((json.dumps({'ok':False,'error':str(e)})+'\n').encode()); await writer.drain()
-        finally: writer.close(); await writer.wait_closed()
+            try:
+                writer.write((json.dumps({'ok':False,'error':str(e)},ensure_ascii=False)+'\n').encode()); await writer.drain()
+            except OSError:
+                pass
+        finally:
+            try: writer.close(); await writer.wait_closed()
+            except OSError: pass
     async def stdin(self):
         reader=asyncio.StreamReader(limit=16*1024*1024); protocol=asyncio.StreamReaderProtocol(reader)
         await asyncio.get_running_loop().connect_read_pipe(lambda:protocol,sys.stdin)

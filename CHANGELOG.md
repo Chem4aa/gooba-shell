@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.1 — 2026-12-09
+
+### Terminal Client & Live Debugger (`gooba-ctl`)
+- Added **`gooba-ctl`** (and upgraded backwards-compatible **`islectl`**) with full terminal control and debugging across every Gooba Shell subsystem: UI panels, live config get/set/catalog, PipeWire audio & per-app streams, MPRIS media, Wi-Fi/Bluetooth/Displays, Wallpapers/Theme/Palette, Capture/Recording/Replay, Usage/Tasks/Weather/Calendar, Lock/Greeter/Power, in-shell test notifications (`notify`), `chime`, Security, Updates, and raw JSON ops.
+- Upgraded `backend/service.py`'s UNIX control socket with real-time event streaming (`gooba-ctl events`), a 150-event ring buffer (`gooba-ctl recent`), per-command latency & event tracing (`--trace`), `ping`/`status`/`ops` introspection, and decoded Quickshell/greeter/wallpaper log tailing (`gooba-ctl logs`).
+- Added comprehensive CLI documentation in `docs/CLI_CLIENT.md` and updated `install.py` to symlink `~/.local/bin/gooba-ctl`.
+
+### Island Placement, Dock Toggle & Main Monitor
+- **Permanent Island Position:** Fixed island edge/alignment/offset/margin changes silently reverting back to `top` after 20 seconds — direct `island.*` edits now persist permanently, and Settings now displays a visible **Keep / Revert** banner after full config `import` or `reset`.
+- **Dock Toggle:** Added a prominent **Bottom App Dock** toggle card at the top of **Settings → Desktop → Dock**, a quick **Dock** toggle pill in **Home** Quick Controls (both Slime and Legacy themes), and `gooba-ctl dock on|off|toggle|status`.
+- **Main Monitor Selector:** Added a **Main monitor** setting (`displays.main`) in **Settings → Hardware → Displays** with a top selector dropdown, one-click **Set as main** button, **`★ MAIN`** badge on the display diagram, XWayland primary output sync, and `gooba-ctl displays main [NAME|auto]`. Used by default across Island, Dock, Notifications, and wallpaper palette extraction.
+
+### Full-OS QA Bug Fixes
+- Fixed `IsleToolTip.qml` null-parent `TypeError: Cannot read property 'width' of null` logged during dynamic delegate teardown and guarded `Bar.qml` Loader delegate `parent.name`.
+- Fixed `gooba-ctl logs quickshell` to decode Quickshell's binary `.qslog` format via `quickshell log` instead of raw `tail`.
+- Upgraded `lockscreen/shell.qml` keyboard layout detection (`Spanish (Latin American)` now displays `LATAM` instead of `ES`), live layout polling on `Alt+Shift`, and clickable layout switching on the lock screen.
+- Fixed vertical (`left`/`right` edge) Slime meniscus neck width in `Island.qml` to scale along bar length rather than thin bar thickness.
+- Fixed `Dock.qml` bottom clearance so it only offsets for a bottom Island bar when the Island is actually shown on the Dock's monitor.
+- Throttled intermediate `wallpaperLibrary` emissions in `service.py` to prevent duplicate JSON array bursts when thumbnails are already cached.
+
 ## 0.4.0 — 2026-12-08
 
 ### Slime Mascot Lock Screen & `greetd` Login Greeter

@@ -4,7 +4,7 @@ ToolTip {
     id:root
     delay:450;timeout:5000
     padding:10;margins:10
-    x:(parent.width-width)/2
+    x:parent?(parent.width-width)/2:0
     contentItem:IsleText { text:root.text;font.pixelSize:12;wrapMode:Text.WordWrap;elide:Text.ElideNone }
     background:Rectangle {
         color:Store.colors.card;radius:11

@@ -499,10 +499,10 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 8
                     IsleButton {
                         iconName: "network"
-                        iconSize: 21
+                        iconSize: 20
                         pill: true
                         hint: Store.state.wifi ? "Wi-Fi on · Click to toggle" : "Wi-Fi off · Click to toggle"
                         Layout.fillWidth: true
@@ -513,7 +513,7 @@ Item {
                     }
                     IsleButton {
                         iconName: "bluetooth"
-                        iconSize: 21
+                        iconSize: 20
                         pill: true
                         hint: Store.state.bluetooth ? "Bluetooth on · Click to toggle" : "Bluetooth off · Click to toggle"
                         Layout.fillWidth: true
@@ -524,13 +524,23 @@ Item {
                     }
                     IsleButton {
                         iconName: "gamepad"
-                        iconSize: 21
+                        iconSize: 20
                         pill: true
                         hint: Store.config.gaming.enabled ? "Game mode on · Click to toggle" : "Game mode off · Click to toggle"
                         Layout.fillWidth: true
                         implicitHeight: 44
                         selected: Store.config.gaming.enabled
                         onClicked: Store.send({op: "game-mode"})
+                    }
+                    IsleButton {
+                        iconName: "modules"
+                        iconSize: 20
+                        pill: true
+                        hint: Store.config.dock.enabled ? "Dock on · Click to toggle" : "Dock off · Click to toggle"
+                        Layout.fillWidth: true
+                        implicitHeight: 44
+                        selected: !!Store.config.dock.enabled
+                        onClicked: Store.set("dock.enabled", !Store.config.dock.enabled)
                     }
                 }
 
@@ -570,7 +580,11 @@ Item {
                     IsleButton { iconName: "network"; hint: "Toggle Wi-Fi"; Layout.fillWidth: true; selected: !!Store.state.wifi; enabled: !!Store.state.networkAvailable; onClicked: Store.send({op: "wifi", value: !Store.state.wifi}) }
                     IsleButton { iconName: "bluetooth"; hint: "Toggle Bluetooth"; selected: !!Store.state.bluetooth; enabled: !!Store.state.bluetoothAvailable; onClicked: Store.send({op: "bluetooth", value: !Store.state.bluetooth}) }
                 }
-                IsleButton { iconName: "cpu"; text: "Game mode"; showText: true; selected: Store.config.gaming.enabled; Layout.fillWidth: true; onClicked: Store.send({op: "game-mode"}) }
+                RowLayout {
+                    Layout.fillWidth: true
+                    IsleButton { iconName: "cpu"; text: "Game mode"; showText: true; selected: Store.config.gaming.enabled; Layout.fillWidth: true; onClicked: Store.send({op: "game-mode"}) }
+                    IsleButton { iconName: "modules"; text: "Dock"; showText: true; selected: !!Store.config.dock.enabled; onClicked: Store.set("dock.enabled", !Store.config.dock.enabled) }
+                }
                 Range { Layout.fillWidth: true; from: 0; to: 1; value: Store.state.volume; enabled: !!Store.state.audioAvailable; onMoved: Store.send({op: "volume", value: value}); Accessible.name: "Volume" }
                 IsleButton { iconName: "volume"; hint: "Audio mixer"; Layout.fillWidth: true; subtle: true; onClicked: Store.open("sound") }
             }

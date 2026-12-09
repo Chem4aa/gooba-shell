@@ -50,7 +50,23 @@ ShellRoot {
         }
     }
 
-    // Query current keyboard layout & media once at lock startup
+    function shortKeymap(km) {
+        let low = String(km || "").toLowerCase();
+        if (!low) return "";
+        if (low.indexOf("latin american") >= 0) return "LATAM";
+        if (low.indexOf("spanish") >= 0) return "ES";
+        if (low.indexOf("english (us)") >= 0) return "US";
+        if (low.indexOf("english (uk)") >= 0) return "UK";
+        if (low.indexOf("french") >= 0) return "FR";
+        if (low.indexOf("german") >= 0) return "DE";
+        if (low.indexOf("portuguese") >= 0) return "PT";
+        if (low.indexOf("italian") >= 0) return "IT";
+        if (low.indexOf("russian") >= 0) return "RU";
+        if (low.indexOf("japanese") >= 0) return "JP";
+        return String(km).slice(0, 5).toUpperCase();
+    }
+
+    // Live keyboard layout query & switcher (supports both clicking badge and Alt+Shift!)
     Process {
         id: kbdProc
         command: ["hyprctl", "-j", "devices"]
@@ -61,15 +77,24 @@ ShellRoot {
                     let kbds = JSON.parse(text).keyboards || [];
                     let main = kbds.find(k => k.main) || kbds[0];
                     if (main && main.active_keymap) {
-                        let km = String(main.active_keymap);
-                        root.layoutName = km.toLowerCase().indexOf("spanish") >= 0 ? "ES"
-                            : km.toLowerCase().indexOf("english") >= 0 ? "US"
-                            : km.slice(0, 2).toUpperCase();
+                        root.layoutName = root.shortKeymap(main.active_keymap);
                     }
                 } catch (e) {}
             }
         }
     }
+    Timer {
+        interval: 900
+        running: true
+        repeat: true
+        onTriggered: if (!kbdProc.running) kbdProc.running = true
+    }
+    Process {
+        id: kbdSwitchProc
+        command: ["hyprctl", "switchxkblayout", "all", "next"]
+        onExited: kbdRefreshDelay.restart()
+    }
+    Timer { id: kbdRefreshDelay; interval: 80; onTriggered: if (!kbdProc.running) kbdProc.running = true }
 
     Process {
         id: mediaProc
@@ -191,8 +216,10 @@ ShellRoot {
                     loginMode: false
                     interactive: surf.isPrimary
                     checking: root.checking
+                    canSwitchLayout: true
 
                     onSubmitPassword: pwd => root.tryUnlock(pwd)
+                    onCycleLayout: if (!kbdSwitchProc.running) kbdSwitchProc.running = true
                     onToggleMedia: mediaToggleProc.running = true
                     onUserInteracted: if (surf.screenName) root.activeScreen = surf.screenName
                 }

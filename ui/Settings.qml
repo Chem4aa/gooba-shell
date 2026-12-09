@@ -97,6 +97,12 @@ Item {
                 IsleButton{text:"Revert";showText:true;onClicked:Store.send({op:"displays-revert"})}
                 IsleButton{text:"Keep";showText:true;selected:true;onClicked:Store.send({op:"displays-keep"})}
             }
+            RowLayout {
+                visible:Store.placementPending;Layout.fillWidth:true
+                IsleText {Layout.fillWidth:true;text:"Keep imported island placement?";color:Store.accent}
+                IsleButton{text:"Revert";showText:true;onClicked:Store.send({op:"placement-revert"})}
+                IsleButton{text:"Keep";showText:true;selected:true;onClicked:Store.send({op:"placement-keep"})}
+            }
             Loader {
                 Layout.fillWidth:true;Layout.fillHeight:true
                 visible:active
@@ -389,7 +395,7 @@ Item {
                     }
                     IsleButton{visible:Store.section==="Special workspaces";text:"Open panel";iconName:"windows";showText:true;onClicked:{Store.closeSettings();Store.open("specials")}}
                     Repeater {
-                        model:Store.catalog.filter(row=>row.section===Store.section && ["appearance.theme","appearance.mainIcon","appearance.font","appearance.iconTheme","appearance.cursorTheme"].indexOf(row.key)<0 && (root.filterText==="" || (row.label+" "+row.key+" "+(row.description || "")).toLowerCase().indexOf(root.filterText.toLowerCase())>=0))
+                        model:Store.catalog.filter(row=>row.section===Store.section && ["appearance.theme","appearance.mainIcon","appearance.font","appearance.iconTheme","appearance.cursorTheme","dock.enabled"].indexOf(row.key)<0 && (root.filterText==="" || (row.label+" "+row.key+" "+(row.description || "")).toLowerCase().indexOf(root.filterText.toLowerCase())>=0))
                         delegate:Tile {
                             id:row;required property var modelData
                             readonly property bool isBool:modelData.kind==="bool"

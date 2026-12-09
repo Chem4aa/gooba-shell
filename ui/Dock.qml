@@ -7,7 +7,7 @@ PanelWindow {
     id: root
     required property var modelData
     screen: modelData
-    readonly property string target: Store.screenNames.indexOf(Store.config.dock.monitor) >= 0 ? Store.config.dock.monitor : Store.screenNames[0] || ""
+    readonly property string target: Store.screenNames.indexOf(Store.config.dock.monitor) >= 0 ? Store.config.dock.monitor : Store.mainMonitor
     // Keep the layer surface mapped while panels change; only its content/input hides.
     visible: Store.config.dock.enabled && modelData.name === target
     readonly property bool suppressed: Store.expanded || Store.gameOpen || (Store.state.fullscreenMonitors || []).includes(modelData.name)
@@ -18,7 +18,8 @@ PanelWindow {
     mask: Region { x: 0; y: root.shown ? 0 : root.height - 3; width: root.suppressed ? 0 : root.width; height: root.suppressed ? 0 : root.shown ? root.height : 3 }
     HoverHandler { enabled: !root.suppressed; onHoveredChanged: if (hovered && !root.suppressed) { root.revealed = true; hideTimer.stop(); } else hideTimer.restart() }
     anchors.bottom: true
-    readonly property real bottomGap: Store.config.dock.margin + (Store.config.island.edge === "bottom" ? Store.config.island.thickness + Store.config.island.margin : 0)
+    readonly property bool islandHere: Store.config.island.monitorMode === "all" || modelData.name === (Store.screenNames.indexOf(Store.config.island.monitor) >= 0 ? Store.config.island.monitor : Store.mainMonitor)
+    readonly property real bottomGap: Store.config.dock.margin + (islandHere && Store.config.island.edge === "bottom" ? Store.config.island.thickness + Store.config.island.margin : 0)
     readonly property real topHeadroom: Store.slimeTheme ? 12 : 0
     implicitWidth: Math.min(modelData.width - 32, buttons.implicitWidth + Store.config.dock.padding * 2)
     implicitHeight: Store.config.dock.iconSize + 4 + Store.config.dock.padding * 2 + bottomGap + topHeadroom

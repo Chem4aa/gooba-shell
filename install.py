@@ -44,7 +44,7 @@ def main():
     try:
         if dest==SOURCE or dest in SOURCE.parents: parser.error('Run installer from an extracted copy, not the installation directory')
         stage(dest);shutil.copytree(SOURCE,dest,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','.git','*.pyc','tests','tools','docs'))
-        for name in ('isle','islectl','isle-lock','isle-benchmark','gooba-files','gooba-wallpapers','gooba-media'):
+        for name in ('isle','islectl','gooba-ctl','isle-lock','isle-benchmark','gooba-files','gooba-wallpapers','gooba-media'):
             path=home/'.local/bin'/name;stage(path);path.symlink_to(dest/'bin'/name)
         desktop=data/'applications/gooba-files.desktop';stage(desktop)
         desktop.write_text('[Desktop Entry]\nType=Application\nName=Gooba Files\nComment=Files, tabs, split view, and previews\nExec="'+str(dest/'bin/gooba-files')+'" %u\nIcon=system-file-manager\nTerminal=false\nCategories=System;FileManager;\nMimeType=inode/directory;\n')

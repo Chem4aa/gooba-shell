@@ -57,7 +57,7 @@ Item {
     Component {
         id:button
         IsleButton {
-            property string name:parent.name
+            property string name:parent?parent.name:""
             subtle:true
             implicitHeight:root.vertical?36:root.height
             padding:root.vertical?2:7

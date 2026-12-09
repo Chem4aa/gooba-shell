@@ -6,7 +6,7 @@
 
 **A minimalist, liquid-metaball Arch / CachyOS Hyprland desktop shell built around one expanding Slime Island.**
 
-[![Release](https://img.shields.io/badge/version-v0.4.0-899ce6?style=for-the-badge)](https://github.com/Chem4aa/gooba-shell/releases)
+[![Release](https://img.shields.io/badge/version-v0.4.1-899ce6?style=for-the-badge)](https://github.com/Chem4aa/gooba-shell/releases)
 [![Hyprland](https://img.shields.io/badge/compositor-Hyprland-58a6ff?style=for-the-badge)](https://hyprland.org)
 [![Quickshell](https://img.shields.io/badge/UI-Quickshell%20%2F%20Qt6-74d7a0?style=for-the-badge)](https://quickshell.outfoxxed.me)
 [![License](https://img.shields.io/badge/license-MIT-aaa6bb?style=for-the-badge)](LICENSE)
@@ -118,20 +118,30 @@ Disable competing bar, notification daemon, wallpaper daemon, and idle manager a
 
 ---
 
-## Built-in Commands & Diagnostics
+## Built-in Commands, Terminal Client & Debugging
+
+Every shell function can be triggered, scripted, and debugged from the terminal via **`gooba-ctl`** (or its backwards-compatible alias `islectl`):
 
 ```bash
-~/.local/bin/islectl doctor           # Check dependencies, portals, and wallpaper renderers
-~/.local/bin/islectl panel settings   # Open Settings directly
-~/.local/bin/islectl placement-revert # Revert island placement immediately
-~/.local/bin/gooba-files              # Launch Gooba Files
-~/.local/bin/gooba-media              # Launch Gooba Media
+gooba-ctl ping                          # Check daemon status, PID, version & uptime
+gooba-ctl status                        # Compact overview of theme, monitors, telemetry & greeter
+gooba-ctl doctor                        # Check dependencies, portals & wallpaper renderers
+gooba-ctl open settings                 # Open any panel (home, usage, tasks, wallpaper, settings, ...)
+gooba-ctl config set appearance.theme slime
+gooba-ctl usage --json                  # Sample live CPU/RAM/GPU telemetry as JSON
+gooba-ctl notify "Build" "All checks passed"
+gooba-ctl events --filter state,error   # Stream live backend->UI events in real time
+gooba-ctl logs quickshell -f            # Tail Quickshell, greeter, or wallpaper logs
+gooba-ctl placement revert              # Revert pending island placement immediately
 ```
+
+See the full **[Terminal Client & Live Debugger Guide](docs/CLI_CLIENT.md)** for every subcommand, `--trace` debugging, and the UNIX control socket protocol.
 
 ---
 
 ## Documentation
 
+- [Terminal Client & Live Debugger (`gooba-ctl`)](docs/CLI_CLIENT.md)
 - [Repository Setup & Architecture](docs/REPOSITORY.md)
 - [Updates & Release Packaging](docs/UPDATES.md)
 - [Instant Replay Guide](docs/INSTANT_REPLAY.md)

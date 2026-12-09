@@ -23,6 +23,7 @@ DEFAULTS = {
  'gaming': {'enabled': False},
  'replay': {'seconds':'60','profile':'balanced','audio':True},
  'dock': {'enabled':False,'monitor':'','iconSize':40,'padding':10,'spacing':6,'autoHide':False,'hideDelay':650,'margin':12,'showRunning':True,'pins':['browser','fileExplorer','terminal','notepad']},
+ 'displays': {'main': ''},
  'weather': {'location':'','units':'celsius'},
  'workspaces': {'names':'communication,music,sysmon,todo,special'},
  'keyboard': {'primary':'us','secondary':'latam','primaryVariant':'','secondaryVariant':'','switchShortcut':'alt-shift','repeatRate':35,'repeatDelay':250,'numlock':False},
@@ -55,7 +56,9 @@ SCHEMA = [
  ('Appearance','appearance.iconTheme','Application icon theme','text',[]),
  ('Appearance','appearance.cursorTheme','Cursor theme','text',[]),
  ('Appearance','appearance.cursorSize','Cursor size','number',[16,64,1]),
+ ('Displays','displays.main','Main monitor','text',[]),
  ('Notifications','notifications.monitorMode','Notification display','choice',['main','active']),
+ ('Dock','dock.enabled','Show bottom app dock','bool',[]),
  ('Dock', 'dock.padding', 'Dock internal padding (px)', 'number', [2, 32, 1]),
  ('Dock', 'dock.spacing', 'Space between apps (px)', 'number', [0, 24, 1]),
  ('Dock', 'dock.autoHide', 'Automatically hide the dock', 'bool', []),
@@ -63,8 +66,7 @@ SCHEMA = [
  ('Weather', 'weather.location', 'City and country', 'text', []),
  ('Weather', 'weather.units', 'Temperature unit', 'choice', ['celsius', 'fahrenheit']),
 
- ('Dock','dock.enabled','Show bottom app dock','bool',[]),
- ('Dock','dock.monitor','Dock monitor (blank = first)','text',[]),
+ ('Dock','dock.monitor','Dock monitor (blank = main)','text',[]),
  ('Dock','dock.iconSize','Dock icon size (px)','number',[28,64,2]),
  ('Dock','dock.margin','Dock bottom margin (px)','number',[0,64,1]),
  ('Dock','dock.showRunning','Show running apps','bool',[]),
@@ -113,7 +115,7 @@ SCHEMA = [
  ('Island','island.thickness','Bar thickness','number',[36,80,1]),
  ('Island','island.dashboardWidth','Dashboard width','number',[560,1400,10]),
  ('Island','island.dashboardHeight','Dashboard height','number',[380,1000,10]),
- ('Island','island.monitor','Monitor (blank = first)','text',[]),
+ ('Island','island.monitor','Monitor (blank = main)','text',[]),
  ('Island','island.notch','Attach to screen edge','bool',[]),
  ('Island','island.autoHide','Auto-hide collapsed bar','bool',[]),
  ('Island','island.hideFullscreen','Hide bar in fullscreen','bool',[]),
@@ -132,7 +134,7 @@ SCHEMA = [
  ('Bar','bar.workspaceCount','Workspace buttons','number',[1,10,1]),
  ('Bar','bar.clock24','24-hour clock','bool',[]),
  ('Bar','bar.showMediaTitle','Show media title','bool',[]),
- ('Wallpaper','wallpaper.paletteMonitor','Palette monitor (blank = first)','text',[]),
+ ('Wallpaper','wallpaper.paletteMonitor','Palette monitor (blank = main)','text',[]),
  ('Wallpaper','wallpaper.pauseFullscreen','Freeze video in fullscreen','bool',[]),
  ('Wallpaper','wallpaper.pauseCovered','Freeze when a window covers screen','bool',[]),
  ('Wallpaper','wallpaper.pauseBattery','Freeze while on battery','bool',[]),
@@ -201,6 +203,7 @@ def validate(cfg):
         if kind=='bool' and type(value) is not bool: raise ValueError(key)
         if kind in ('text','color') and (not isinstance(value,str) or len(value)>(512 if key=='appearance.mainIcon' else 256)): raise ValueError(key)
         if key=='appearance.mainIcon' and (not value.strip() or '\0' in value or '..' in value): raise ValueError('Invalid main icon')
+        if key=='displays.main' and value and not re.fullmatch(r'[\w.:-]{1,80}',value): raise ValueError('Invalid main monitor')
         if kind=='color' and not re.fullmatch(r'#[0-9a-fA-F]{6}',value): raise ValueError('Use #RRGGBB')
         if kind=='choice' and value not in opts: raise ValueError(key)
         if kind=='number' and (type(value) not in (int,float) or not math.isfinite(value) or not opts[0]<=value<=opts[1]): raise ValueError(key)

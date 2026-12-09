@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-import argparse,json,os,socket,sys
+"""Control Gooba Shell (full CLI client, backwards-compatible with legacy islectl)."""
+import sys
 from pathlib import Path
-p=argparse.ArgumentParser(description='Control gooba shell')
-p.add_argument('op',choices=['replay-save','replay-stop','replay-status','game-mode','annotate','dpms','toggle','panel','lock','locked','doctor','placement-revert','export','import','json'])
-p.add_argument('value',nargs='?'); a=p.parse_args()
-msg=json.loads(a.value) if a.op=='json' else {'op':a.op,'value':a.value}
-if a.op=='locked': msg['value']=a.value=='true'
-path=Path(os.environ.get('XDG_RUNTIME_DIR',f'/tmp/obsidian-isle-{os.getuid()}'))/'obsidian-isle/control.sock'
-try:
-    with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(30); s.connect(str(path)); s.sendall((json.dumps(msg)+'\n').encode()); result=json.loads(s.recv(65536))
-    if result.get('data'): print(json.dumps(result['data'],indent=2))
-    if not result.get('ok'): raise RuntimeError(result.get('error'))
-except (OSError,RuntimeError) as e: print(str(e),file=sys.stderr); sys.exit(1)
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'backend'))
+
+from cli_client import main
+
+if __name__ == '__main__':
+    sys.exit(main(prog_name='islectl'))

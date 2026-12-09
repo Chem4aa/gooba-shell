@@ -9,7 +9,7 @@ PanelWindow {
     required property var modelData
     screen: modelData
     readonly property bool localExpanded: Store.expanded && Store.dashboardMonitor === modelData.name
-    readonly property bool barEnabled: Store.config.island.monitorMode === "all" || modelData.name === (Store.screenNames.indexOf(Store.config.island.monitor) >= 0 ? Store.config.island.monitor : Store.screenNames[0])
+    readonly property bool barEnabled: Store.config.island.monitorMode === "all" || modelData.name === (Store.screenNames.indexOf(Store.config.island.monitor) >= 0 ? Store.config.island.monitor : Store.mainMonitor)
     visible: barEnabled || localExpanded
     anchors { left: true; right: true; top: true; bottom: true }
     color: "transparent"
